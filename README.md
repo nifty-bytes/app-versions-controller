@@ -164,13 +164,20 @@ Layout: `cmd/service` (main), `internal/http` (routes, controllers, middleware),
 
 ## Release
 
-Push a tag `vX.Y.Z`. The `release` workflow publishes, with only the built-in `GITHUB_TOKEN`:
+Releases are automated with [release-please](https://github.com/googleapis/release-please).
+Use conventional commit messages (`feat:`, `fix:`, `feat!:`). Each merge to `main`
+updates a release PR with the next version and the changelog; merging that PR tags
+`vX.Y.Z` and publishes, with only the built-in `GITHUB_TOKEN`:
 
 - image `ghcr.io/nifty-bytes/app-versions-controller:X.Y.Z`
 - chart `oci://ghcr.io/nifty-bytes/charts/app-versions-controller` version `X.Y.Z`
 
-After the first release, set both packages to **public** in their GitHub package
-settings so clusters can pull them without credentials.
+Pushing a `vX.Y.Z` tag by hand publishes too. While the version is below 1.0,
+`feat` bumps the minor version and breaking changes do too.
+
+Repository setting needed once: Settings → Actions → General → "Allow GitHub Actions
+to create and approve pull requests". After the first release, set both ghcr
+packages to **public** so clusters can pull them without credentials.
 
 ## Security
 
