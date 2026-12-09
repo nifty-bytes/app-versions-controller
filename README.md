@@ -65,22 +65,28 @@ service accounts listed in `ADMIN_SERVICE_ACCOUNTS` (verified with TokenReview).
 
 ### Calling it from CI
 
-The runner must reach the ClusterIP service (self-hosted runners in the cluster).
+Use the reusable workflow [`.github/workflows/deploy.yaml`](.github/workflows/deploy.yaml)
+after the image is pushed. It needs no repository secrets: it sends the caller's OIDC
+token, the tag (default: the commit SHA) and `blueprint.yaml` when the repository has one.
 
 ```yaml
-permissions:
-  id-token: write
-steps:
-  - name: Deploy
-    run: |
-      TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-        "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=app-versions-controller" | jq -r .value)
-      { echo "tag: ${GITHUB_REF_NAME}-${GITHUB_SHA}"; echo "components: {web: {}}";
-        [ -f blueprint.yaml ] && { echo "blueprint:"; sed 's/^/  /' blueprint.yaml; }; } > body.yaml
-      curl -sSf -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/yaml" \
-        --data-binary @body.yaml \
-        http://app-versions-controller.app-versions-controller.svc:8080/api/v1/apps/my-app
+jobs:
+  build: ...
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    uses: nifty-bytes/app-versions-controller/.github/workflows/deploy.yaml@main
+    with:
+      app: my-app            # default: repository name
+      # tag: ${{ github.sha }}
+      # components: "{manager: {tag: other}}"
 ```
+
+The job runs on `[self-hosted, github-runner]` by default (`runs-on` input), because
+the controller is a ClusterIP service that only in-cluster runners can reach.
 
 ## Guardrails
 
