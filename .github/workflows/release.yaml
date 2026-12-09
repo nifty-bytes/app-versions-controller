@@ -3,7 +3,8 @@
 # - merging that PR tags vX.Y.Z, creates the GitHub release, and publishes here:
 #     image ghcr.io/<owner>/app-versions-controller:X.Y.Z
 #     chart oci://ghcr.io/<owner>/charts/app-versions-controller X.Y.Z
-# Pushing a v* tag by hand also publishes. Only the built-in GITHUB_TOKEN is used.
+# Pushing a v* tag by hand also publishes. Nothing runs before the ci checks pass.
+# Only the built-in GITHUB_TOKEN is used.
 name: release
 
 on:
@@ -19,7 +20,11 @@ env:
   CHART_REPO: oci://ghcr.io/${{ github.repository_owner }}/charts
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yaml
+
   release-please:
+    needs: ci
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -36,11 +41,11 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   publish:
-    needs: release-please
+    needs: [ci, release-please]
     # Tags created by release-please with GITHUB_TOKEN do not trigger workflows,
     # so publishing runs here, in the same run.
     if: >-
-      always() && (
+      always() && needs.ci.result == 'success' && (
         startsWith(github.ref, 'refs/tags/v') ||
         needs.release-please.outputs.release_created == 'true'
       )
