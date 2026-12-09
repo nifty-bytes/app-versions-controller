@@ -2,6 +2,6 @@ apiVersion: v2
 name: app-versions-controller
 description: Manages application version overrides stored in an S3 bucket.
 type: application
-# version and appVersion are set by the release workflow from the git tag.
+# version and appVersion are bumped by release-please.
 version: 0.0.0
 appVersion: "0.0.0"
