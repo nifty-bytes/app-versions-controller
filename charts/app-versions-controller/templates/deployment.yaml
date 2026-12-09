@@ -101,8 +101,8 @@ spec:
             {{- if .Values.runners.enabled }}
             - name: RUNNERS_OWNER
               value: {{ .Values.runners.owner | quote }}
-            - name: RUNNERS_TOPIC
-              value: {{ .Values.runners.topic | quote }}
+            - name: RUNNERS_FILE
+              value: {{ .Values.runners.file | quote }}
             - name: RUNNERS_NAMESPACE
               value: {{ .Values.runners.namespace | quote }}
             - name: RUNNERS_INTERVAL

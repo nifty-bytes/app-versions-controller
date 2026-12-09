@@ -142,7 +142,7 @@ func run() error {
 				},
 				Kube:      kubeClient,
 				Owner:     cfg.RunnersOwner,
-				Topic:     cfg.RunnersTopic,
+				File:      cfg.RunnersFile,
 				Namespace: cfg.RunnersNamespace,
 				Template:  cfg.RunnersTemplate,
 				Replicas:  cfg.RunnersReplicas,

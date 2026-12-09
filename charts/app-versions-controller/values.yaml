@@ -65,21 +65,23 @@ limits:
 syncInterval: 5m
 
 # One self-hosted GitHub Actions runner (actions-runner-controller RunnerDeployment)
-# per repository that has the topic below. Runners for repositories that lose the
-# topic, or are archived, are deleted. Only RunnerDeployments this controller
+# per repository with `file` at its root on the default branch. Runners for
+# repositories that lose the file, or are archived, are deleted. Forks are skipped. Only RunnerDeployments this controller
 # created are touched. Needs ARC (summerwind) watching `namespace`, with its own
 # token allowed to register repository runners.
 runners:
   enabled: false
   # GitHub account whose repositories are scanned. Defaults to the first auth.allowedOwners.
   owner: ""
-  topic: deploy-to-cluster
+  file: blueprint.yaml
   namespace: actions-runner
   interval: 5m
   replicas: 1
-  # Optional Secret holding a GitHub token used only to list repositories. Without
-  # it, only public repositories are seen. A fine-grained token for the owner with
-  # "All repositories" and only the mandatory "Metadata: read" permission is enough.
+  # Optional Secret holding a read-only GitHub token for listing repositories and
+  # checking for the file. Without it only public repositories are seen, within
+  # GitHub's 60 requests/hour unauthenticated limit (one listing per interval plus
+  # one check per repository pushed since the last pass). For private repositories
+  # use a fine-grained token with "All repositories" and "Contents: read".
   githubToken:
     existingSecret: ""
     key: token

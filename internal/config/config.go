@@ -59,10 +59,10 @@ type Config struct {
 
 	SyncInterval time.Duration
 
-	// Runners: one self-hosted runner per repository with RunnersTopic.
+	// Runners: one self-hosted runner per repository with RunnersFile at its root.
 	RunnersEnabled   bool
 	RunnersOwner     string
-	RunnersTopic     string
+	RunnersFile      string
 	RunnersNamespace string
 	RunnersInterval  time.Duration
 	RunnersReplicas  int
@@ -115,7 +115,7 @@ func Load(version string) (*Config, error) {
 		OtelServiceName: env("OTEL_SERVICE_NAME", "app-versions-controller"),
 
 		RunnersOwner:     env("RUNNERS_OWNER", ""),
-		RunnersTopic:     env("RUNNERS_TOPIC", "deploy-to-cluster"),
+		RunnersFile:      strings.Trim(env("RUNNERS_FILE", "blueprint.yaml"), "/"),
 		RunnersNamespace: env("RUNNERS_NAMESPACE", "actions-runner"),
 		GitHubAPIURL:     env("GITHUB_API_URL", "https://api.github.com"),
 		GitHubToken:      strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),

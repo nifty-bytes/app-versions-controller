@@ -101,25 +101,22 @@ tags in Zot and the cluster pulls from it.
 
 The deploy job runs on an in-cluster runner, and on a personal GitHub account
 runners can only be registered per repository. With `runners.enabled`, the
-controller gives every repository of the owner that has the topic
-`deploy-to-cluster` its own actions-runner-controller `RunnerDeployment`
+controller gives every repository of the owner that has a `blueprint.yaml` at its
+root (default branch) its own actions-runner-controller `RunnerDeployment`
 (`<repo>-runner` in `actions-runner`, labels `self-hosted, github-runner`), and
-deletes it when the topic is removed or the repository is archived.
+deletes it when the file is removed or the repository is archived. Forks are
+skipped. So an app repository that deploys through the controller needs a
+`blueprint.yaml`, even a minimal one.
 
-```sh
-gh repo edit nifty-bytes/my-app --add-topic deploy-to-cluster
-```
+Each pass lists the repositories once and checks for the file only in those
+pushed since their last check. A pass where a check fails deletes nothing.
 
-A topic rather than a file in the repository: it is one paginated API call for
-every repository, it needs only repository metadata (the controller still never
-reads Git content), and `blueprint.yaml` stays optional.
-
-The controller only lists repositories. ARC registers the runners with its own
-token. Listing private repositories needs `runners.githubToken`: a fine-grained
-token with "All repositories" and only "Metadata: read". Without it, only public
-repositories are seen. The controller's Role in the runner namespace covers
-`runnerdeployments` only, and it only deletes the ones carrying its
-`app.kubernetes.io/managed-by` label.
+The controller never registers runners: ARC does, with its own token. Without
+`runners.githubToken` the controller sees public repositories only and shares
+GitHub's unauthenticated limit of 60 requests an hour. For private repositories,
+use a fine-grained token with "All repositories" and "Contents: read". The
+controller's Role in the runner namespace covers `runnerdeployments` only, and it
+only deletes the ones carrying its `app.kubernetes.io/managed-by` label.
 
 ## Guardrails
 
@@ -147,9 +144,9 @@ All settings are environment variables; the chart's `values.yaml` maps to them.
 | `IMAGE_REGISTRY` | – | Registry host rendered as `imageRegistry` on every component (off when unset) |
 | `MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`, `APP_LIMITS` | `3`, `2`, `4Gi`, – | Guardrails |
 | `SYNC_INTERVAL` | `5m` | Periodic re-render (picks up restored bucket versions) |
-| `RUNNERS_ENABLED`, `RUNNERS_OWNER`, `RUNNERS_TOPIC` | `false`, first allowed owner, `deploy-to-cluster` | Per-repository runners |
+| `RUNNERS_ENABLED`, `RUNNERS_OWNER`, `RUNNERS_FILE` | `false`, first allowed owner, `blueprint.yaml` | Per-repository runners |
 | `RUNNERS_NAMESPACE`, `RUNNERS_INTERVAL`, `RUNNERS_REPLICAS`, `RUNNERS_TEMPLATE` | `actions-runner`, `5m`, `1`, – | Runner placement and `spec.template.spec` (JSON) |
-| `GITHUB_TOKEN`, `GITHUB_API_URL` | –, `https://api.github.com` | Repository listing (public only without a token) |
+| `GITHUB_TOKEN`, `GITHUB_API_URL` | –, `https://api.github.com` | Repository listing and file checks (public only without a token) |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | `false`, – | Telemetry |
 | `KUBE_DISABLED` | `false` | Log the ConfigMap instead of applying it (local runs) |
 
@@ -161,7 +158,7 @@ JSON on stdout with `trace_id` and `span_id` for correlation.
 
 Traces: a server span per request named after the route, child spans for
 `apps.Put`/`Render`/lock/delete, and client spans for S3, Kubernetes, the
-registry, GitHub JWKS fetches and repository listing, plus a `runners.reconcile`
+registry, GitHub JWKS fetches, repository listing and file checks, plus a `runners.reconcile`
 span per runner pass. W3C trace context is propagated both ways.
 
 | Metric | Type | Attributes |

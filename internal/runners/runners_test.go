@@ -14,11 +14,22 @@ import (
 )
 
 type fakeLister struct {
-	repos []Repo
-	err   error
+	repos   []Repo
+	err     error
+	files   map[string]bool // full name -> has blueprint.yaml
+	failing map[string]bool // full name -> HasFile errors
+	calls   []string
 }
 
-func (f fakeLister) ListRepos(context.Context, string) ([]Repo, error) { return f.repos, f.err }
+func (f *fakeLister) ListRepos(context.Context, string) ([]Repo, error) { return f.repos, f.err }
+
+func (f *fakeLister) HasFile(_ context.Context, fullName, path string) (bool, error) {
+	f.calls = append(f.calls, fullName+"/"+path)
+	if f.failing[fullName] {
+		return false, errors.New("rate limited")
+	}
+	return f.files[fullName], nil
+}
 
 type fakeKube struct {
 	objects map[string]map[string]any // path -> object
@@ -47,8 +58,8 @@ func (k *fakeKube) Delete(_ context.Context, path string) error {
 	return nil
 }
 
-func repo(name string, topics ...string) Repo {
-	r := Repo{Name: name, FullName: "nifty-bytes/" + name, Topics: topics}
+func repo(name string) Repo {
+	r := Repo{Name: name, FullName: "nifty-bytes/" + name, PushedAt: "2026-12-01T00:00:00Z"}
 	r.Owner.Login = "nifty-bytes"
 	return r
 }
@@ -57,27 +68,31 @@ const col = "/apis/actions.summerwind.dev/v1alpha1/namespaces/actions-runner/run
 
 func newReconciler(l Lister, k Kube) *Reconciler {
 	return &Reconciler{
-		GitHub: l, Kube: k, Owner: "nifty-bytes", Topic: "deploy-to-cluster", Namespace: "actions-runner",
+		GitHub: l, Kube: k, Owner: "nifty-bytes", File: "blueprint.yaml", Namespace: "actions-runner",
 		Template: map[string]any{"labels": []any{"github-runner"}, "dockerEnabled": false, "repository": "ignored"},
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }
 
 func TestReconcileCreatesAndDeletes(t *testing.T) {
-	archived := repo("old", "deploy-to-cluster")
+	archived := repo("old")
 	archived.Archived = true
+	fork := repo("forked")
+	fork.Fork = true
 	k := &fakeKube{objects: map[string]map[string]any{
-		// Created earlier for a repository that dropped the topic.
+		// Created earlier for a repository that dropped its blueprint.yaml.
 		col + "/gone-runner": {"metadata": map[string]any{"labels": map[string]string{managedByLabel: managedBy, componentLabel: component}}},
 		// Not ours: must survive.
 		col + "/manual-runner": {"metadata": map[string]any{"labels": map[string]string{}}},
 	}}
-	r := newReconciler(fakeLister{repos: []Repo{
-		repo("authy", "go", "deploy-to-cluster"),
-		repo("Demo.Go_WebApp", "deploy-to-cluster"),
-		repo("notes"),
-		archived,
-	}}, k)
+	gh := &fakeLister{
+		repos: []Repo{repo("authy"), repo("Demo.Go_WebApp"), repo("notes"), archived, fork},
+		files: map[string]bool{
+			"nifty-bytes/authy": true, "nifty-bytes/Demo.Go_WebApp": true,
+			"nifty-bytes/old": true, "nifty-bytes/forked": true,
+		},
+	}
+	r := newReconciler(gh, k)
 
 	res, err := r.Reconcile(context.Background())
 	if err != nil {
@@ -108,13 +123,36 @@ func TestReconcileCreatesAndDeletes(t *testing.T) {
 	if r.Template["repository"] != "ignored" {
 		t.Error("template was mutated")
 	}
+	if want := []string{"nifty-bytes/authy/blueprint.yaml", "nifty-bytes/Demo.Go_WebApp/blueprint.yaml", "nifty-bytes/notes/blueprint.yaml"}; !slices.Equal(gh.calls, want) {
+		t.Fatalf("checks = %v", gh.calls)
+	}
+
+	// Unchanged pushed_at: no new checks. A push to notes that adds the file: one check.
+	gh.calls = nil
+	gh.repos[2].PushedAt = "2026-12-09T00:00:00Z"
+	gh.files["nifty-bytes/notes"] = true
+	res, err = r.Reconcile(context.Background())
+	if err != nil || len(res.Repositories) != 3 || !slices.Equal(gh.calls, []string{"nifty-bytes/notes/blueprint.yaml"}) {
+		t.Fatalf("second pass: res = %v, err = %v, checks = %v", res, err, gh.calls)
+	}
+}
+
+func TestReconcileFailedCheckDeletesNothing(t *testing.T) {
+	k := &fakeKube{objects: map[string]map[string]any{
+		col + "/authy-runner": {"metadata": map[string]any{"labels": map[string]string{managedByLabel: managedBy, componentLabel: component}}},
+	}}
+	gh := &fakeLister{repos: []Repo{repo("authy")}, failing: map[string]bool{"nifty-bytes/authy": true}}
+	_, err := newReconciler(gh, k).Reconcile(context.Background())
+	if err == nil || len(k.deleted) != 0 {
+		t.Fatalf("err = %v, deleted = %v", err, k.deleted)
+	}
 }
 
 func TestReconcileListFailureChangesNothing(t *testing.T) {
 	k := &fakeKube{objects: map[string]map[string]any{
 		col + "/authy-runner": {"metadata": map[string]any{"labels": map[string]string{managedByLabel: managedBy, componentLabel: component}}},
 	}}
-	_, err := newReconciler(fakeLister{err: errors.New("boom")}, k).Reconcile(context.Background())
+	_, err := newReconciler(&fakeLister{err: errors.New("boom")}, k).Reconcile(context.Background())
 	if err == nil || len(k.deleted) != 0 {
 		t.Fatalf("err = %v, deleted = %v", err, k.deleted)
 	}
@@ -144,6 +182,10 @@ func TestGitHubListRepos(t *testing.T) {
 			http.Error(w, "no auth", http.StatusUnauthorized)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/repos/") {
+			http.NotFound(w, r)
+			return
+		}
 		page := r.URL.Query().Get("page")
 		var out []Repo
 		if page == "1" {
@@ -154,7 +196,7 @@ func TestGitHubListRepos(t *testing.T) {
 			other.Owner.Login = "someone-else"
 			out[0] = other
 		} else {
-			out = []Repo{repo("c", "deploy-to-cluster")}
+			out = []Repo{repo("c")}
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	}))
@@ -167,6 +209,11 @@ func TestGitHubListRepos(t *testing.T) {
 	}
 	if len(repos) != 100 || repos[99].Name != "c" || len(paths) != 2 || !strings.HasPrefix(paths[0], "/user/repos?affiliation=owner") {
 		t.Fatalf("got %d repos, paths %v", len(repos), paths)
+	}
+
+	paths = nil
+	if ok, err := g.HasFile(context.Background(), "nifty-bytes/authy", "blueprint.yaml"); err != nil || ok || paths[0] != "/repos/nifty-bytes/authy/contents/blueprint.yaml" {
+		t.Fatalf("HasFile = %v, %v, paths %v", ok, err, paths)
 	}
 
 	g.Token = ""

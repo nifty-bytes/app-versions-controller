@@ -12,11 +12,12 @@ import (
 
 // Repo is the part of a GitHub repository the reconciler needs.
 type Repo struct {
-	Name     string   `json:"name"`
-	FullName string   `json:"full_name"`
-	Archived bool     `json:"archived"`
-	Disabled bool     `json:"disabled"`
-	Topics   []string `json:"topics"`
+	Name     string `json:"name"`
+	FullName string `json:"full_name"`
+	Archived bool   `json:"archived"`
+	Disabled bool   `json:"disabled"`
+	Fork     bool   `json:"fork"`
+	PushedAt string `json:"pushed_at"`
 	Owner    struct {
 		Login string `json:"login"`
 	} `json:"owner"`
@@ -29,17 +30,14 @@ type GitHub struct {
 	// Token is optional. Without one only public repositories are listed (and
 	// the unauthenticated rate limit of 60 requests an hour applies). With one,
 	// /user/repos is used, so private repositories of the token's owner are
-	// included; a fine-grained token with only "Metadata: read" is enough.
+	// included; a fine-grained token with "Contents: read" is enough.
 	Token string
 	HTTP  *http.Client
 }
 
 // ListRepos returns every repository owned by owner.
 func (g *GitHub) ListRepos(ctx context.Context, owner string) ([]Repo, error) {
-	base := strings.TrimSuffix(g.BaseURL, "/")
-	if base == "" {
-		base = "https://api.github.com"
-	}
+	base := g.base()
 	var path string
 	if g.Token != "" {
 		path = "/user/repos?affiliation=owner"
@@ -64,10 +62,36 @@ func (g *GitHub) ListRepos(ctx context.Context, owner string) ([]Repo, error) {
 	return nil, fmt.Errorf("github: more than 5000 repositories for %s", owner)
 }
 
-func (g *GitHub) get(ctx context.Context, u string, out any) error {
+// HasFile reports whether path exists on the repository's default branch.
+func (g *GitHub) HasFile(ctx context.Context, fullName, path string) (bool, error) {
+	owner, name, _ := strings.Cut(fullName, "/")
+	u := fmt.Sprintf("%s/repos/%s/%s/contents/%s", g.base(), url.PathEscape(owner), url.PathEscape(name), path)
+	resp, err := g.do(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return true, nil
+	case http.StatusNotFound: // no file, or an empty repository
+		return false, nil
+	}
+	return false, fmt.Errorf("github: %s/%s: HTTP %d", fullName, path, resp.StatusCode)
+}
+
+func (g *GitHub) base() string {
+	if b := strings.TrimSuffix(g.BaseURL, "/"); b != "" {
+		return b
+	}
+	return "https://api.github.com"
+}
+
+func (g *GitHub) do(ctx context.Context, u string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -80,7 +104,15 @@ func (g *GitHub) get(ctx context.Context, u string, out any) error {
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return fmt.Errorf("github: %w", err)
+		return nil, fmt.Errorf("github: %w", err)
+	}
+	return resp, nil
+}
+
+func (g *GitHub) get(ctx context.Context, u string, out any) error {
+	resp, err := g.do(ctx, u)
+	if err != nil {
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

@@ -15,7 +15,8 @@
 #       app: my-app
 #
 # The job must run where the controller's ClusterIP service is reachable, i.e. on
-# a self-hosted runner in the cluster.
+# a self-hosted runner in the cluster. The controller creates that runner for
+# repositories with a blueprint.yaml at the root (see README).
 name: deploy
 
 on:

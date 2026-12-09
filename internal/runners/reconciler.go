@@ -3,11 +3,14 @@
 // registered per repository, so every app repository needs its own
 // RunnerDeployment (actions-runner-controller, summerwind API).
 //
-// A repository opts in with a GitHub topic (default deploy-to-cluster). The
-// reconciler lists the owner's repositories, applies a RunnerDeployment for each
-// one with the topic, and deletes the RunnerDeployments it created for
-// repositories that no longer have it. It only touches objects carrying its
-// managed-by label.
+// A repository opts in by having a blueprint.yaml at its root (on the default
+// branch). The reconciler lists the owner's repositories, checks for the file,
+// applies a RunnerDeployment for each repository that has it, and deletes the
+// RunnerDeployments it created for repositories that no longer do. The check is
+// cached per repository until its pushed_at changes, so a pass costs one listing
+// call plus one call per repository pushed since the last pass. It only touches
+// objects carrying its managed-by label, and deletes nothing in a pass where any
+// check failed.
 package runners
 
 import (
@@ -41,9 +44,10 @@ const (
 	repoAnnotation = "app-versions-controller/repository"
 )
 
-// Lister lists an owner's repositories.
+// Lister lists an owner's repositories and checks for a file in one.
 type Lister interface {
 	ListRepos(ctx context.Context, owner string) ([]Repo, error)
+	HasFile(ctx context.Context, fullName, path string) (bool, error)
 }
 
 // Kube is the part of the Kubernetes client the reconciler uses.
@@ -55,10 +59,11 @@ type Kube interface {
 
 // Reconciler creates and deletes per-repository RunnerDeployments.
 type Reconciler struct {
-	GitHub    Lister
-	Kube      Kube
-	Owner     string
-	Topic     string
+	GitHub Lister
+	Kube   Kube
+	Owner  string
+	// File is the opt-in file at the repository root, e.g. blueprint.yaml.
+	File      string
 	Namespace string
 	// Template is the RunnerDeployment's spec.template.spec; repository is set
 	// per repository and overrides any value here.
@@ -66,6 +71,13 @@ type Reconciler struct {
 	// Replicas per repository; 0 means 1.
 	Replicas int
 	Log      *slog.Logger
+
+	checked map[string]check // full name -> last file check
+}
+
+type check struct {
+	pushedAt string
+	has      bool
 }
 
 // Result says what one reconcile did.
@@ -93,16 +105,45 @@ func (r *Reconciler) Reconcile(ctx context.Context) (res Result, err error) {
 	if err != nil {
 		return res, err
 	}
+	if r.checked == nil {
+		r.checked = map[string]check{}
+	}
+	var errs []error
+	checkFailed := false
 	want := map[string]Repo{} // RunnerDeployment name -> repo
+	seen := map[string]bool{}
 	for _, repo := range repos {
-		if repo.Archived || repo.Disabled || !slices.Contains(repo.Topics, r.Topic) {
+		if repo.Archived || repo.Disabled || repo.Fork {
 			continue
 		}
-		want[Name(repo.Name)] = repo
+		seen[repo.FullName] = true
+		c, ok := r.checked[repo.FullName]
+		if !ok || c.pushedAt != repo.PushedAt || repo.PushedAt == "" {
+			has, err := r.GitHub.HasFile(ctx, repo.FullName, r.File)
+			if err != nil {
+				errs = append(errs, err)
+				checkFailed = true
+				if !ok {
+					continue
+				}
+				has = c.has // keep the last answer
+			} else {
+				c = check{pushedAt: repo.PushedAt, has: has}
+				r.checked[repo.FullName] = c
+			}
+			c.has = has
+		}
+		if c.has {
+			want[Name(repo.Name)] = repo
+		}
+	}
+	for name := range r.checked {
+		if !seen[name] {
+			delete(r.checked, name)
+		}
 	}
 
 	collection := fmt.Sprintf("/apis/%s/namespaces/%s/%s", apiVersion, r.Namespace, resource)
-	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(want)) {
 		repo := want[name]
 		if err := r.Kube.Apply(ctx, collection+"/"+name, r.object(name, repo.FullName)); err != nil {
@@ -112,6 +153,10 @@ func (r *Reconciler) Reconcile(ctx context.Context) (res Result, err error) {
 		res.Repositories = append(res.Repositories, repo.FullName)
 	}
 
+	if checkFailed {
+		// A repository we could not check may still need its runner.
+		return res, errors.Join(errs...)
+	}
 	have, err := r.Kube.ListNames(ctx, collection, managedByLabel+"="+managedBy+","+componentLabel+"="+component)
 	if err != nil {
 		return res, errors.Join(append(errs, err)...)
@@ -185,7 +230,7 @@ func (r *Reconciler) Loop(ctx context.Context, interval time.Duration) {
 			r.Log.ErrorContext(ctx, "runner reconcile failed", "err", err)
 		}
 		if s := strings.Join(res.Repositories, ","); s != last && err == nil {
-			r.Log.InfoContext(ctx, "runners reconciled", "repositories", res.Repositories, "topic", r.Topic)
+			r.Log.InfoContext(ctx, "runners reconciled", "repositories", res.Repositories, "file", r.File)
 			last = s
 		}
 		select {
