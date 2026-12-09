@@ -62,3 +62,7 @@ settings so clusters can pull them without credentials.
 
 This repository is public. Never commit credentials, kubeconfigs or decrypted
 SOPS files. Cluster-specific values and secrets belong in the cluster repo.
+
+## License
+
+Proprietary, all rights reserved. See [LICENSE](LICENSE).
