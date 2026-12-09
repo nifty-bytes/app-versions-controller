@@ -1,0 +1,104 @@
+# Reusable workflow: report an app's image tags (and optional blueprint.yaml) to
+# app-versions-controller. Authenticates with the caller's GitHub Actions OIDC
+# token, so the calling repository needs no secrets.
+#
+# Usage, after the image is pushed:
+#
+#   deploy:
+#     needs: build
+#     if: github.ref == 'refs/heads/main'
+#     permissions:
+#       contents: read
+#       id-token: write
+#     uses: nifty-bytes/app-versions-controller/.github/workflows/deploy.yaml@main
+#     with:
+#       app: my-app
+#
+# The job must run where the controller's ClusterIP service is reachable, i.e. on
+# a self-hosted runner in the cluster.
+name: deploy
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: App name. Defaults to the repository name.
+        type: string
+        default: ""
+      tag:
+        description: Default tag for every component. Defaults to the commit SHA.
+        type: string
+        default: ""
+      components:
+        description: |
+          Optional YAML map of components with per-component overrides, e.g.
+          `{web: {}, manager: {tag: abc}}`. Not needed when blueprint.yaml lists the components.
+        type: string
+        default: ""
+      blueprint:
+        description: Path of the blueprint in the repository. Skipped when the file does not exist.
+        type: string
+        default: blueprint.yaml
+      url:
+        description: Controller base URL.
+        type: string
+        default: http://app-versions-controller.app-versions-controller.svc:8080
+      audience:
+        description: OIDC audience the controller expects.
+        type: string
+        default: app-versions-controller
+      runs-on:
+        description: JSON runner labels.
+        type: string
+        default: '["self-hosted", "github-runner"]'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ${{ inputs.blueprint }}
+          sparse-checkout-cone-mode: false
+
+      - name: Report version to app-versions-controller
+        env:
+          APP: ${{ inputs.app || github.event.repository.name }}
+          TAG: ${{ inputs.tag || github.sha }}
+          COMPONENTS: ${{ inputs.components }}
+          BLUEPRINT: ${{ inputs.blueprint }}
+          URL: ${{ inputs.url }}
+          AUDIENCE: ${{ inputs.audience }}
+        run: |
+          set -euo pipefail
+
+          # GitHub's token endpoint returns {"count":..,"value":"<jwt>"}; a JWT has no quotes.
+          TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | sed -E 's/.*"value":"([^"]+)".*/\1/')
+          echo "::add-mask::$TOKEN"
+
+          {
+            echo "tag: \"$TAG\""
+            if [ -n "$COMPONENTS" ]; then echo "components: $COMPONENTS"; fi
+            if [ -f "$BLUEPRINT" ]; then
+              echo "blueprint:"
+              sed 's/^/  /' "$BLUEPRINT"
+            fi
+          } > body.yaml
+          echo "Request body:"
+          cat body.yaml
+
+          status=$(curl -sS -o response.json -w '%{http_code}' -X PUT \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/yaml" \
+            --data-binary @body.yaml "$URL/api/v1/apps/$APP")
+          echo "HTTP $status"
+          cat response.json; echo
+          if [ "$status" -ge 300 ]; then
+            echo "::error::app-versions-controller rejected the deploy of $APP (HTTP $status)"
+            exit 1
+          fi
+          echo "### Deployed $APP:$TAG" >> "$GITHUB_STEP_SUMMARY"
