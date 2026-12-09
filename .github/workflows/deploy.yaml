@@ -13,11 +13,9 @@
 #     uses: nifty-bytes/app-versions-controller/.github/workflows/deploy.yaml@main
 #     with:
 #       app: my-app
-#       url: https://app-versions.example.com
 #
-# `url` must be reachable from the runner: either a public host that routes only
-# PUT /api/v1/apps/* to the controller (GitHub-hosted runners), or the ClusterIP
-# service from a self-hosted runner in the cluster.
+# The job must run where the controller's ClusterIP service is reachable, i.e. on
+# a self-hosted runner in the cluster.
 name: deploy
 
 on:
@@ -42,20 +40,17 @@ on:
         type: string
         default: blueprint.yaml
       url:
-        description: |
-          Controller base URL: a public host that routes PUT /api/v1/apps/* to the
-          controller, or http://app-versions-controller.app-versions-controller.svc:8080
-          from a runner inside the cluster.
+        description: Controller base URL.
         type: string
-        required: true
+        default: http://app-versions-controller.app-versions-controller.svc:8080
       audience:
         description: OIDC audience the controller expects.
         type: string
         default: app-versions-controller
       runs-on:
-        description: Runner labels as JSON, e.g. '["self-hosted", "github-runner"]' for an in-cluster runner.
+        description: JSON runner labels.
         type: string
-        default: '"ubuntu-latest"'
+        default: '["self-hosted", "github-runner"]'
 
 permissions:
   contents: read
