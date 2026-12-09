@@ -38,7 +38,8 @@ func ComponentTag(a *models.App, component string) string {
 //	    components:
 //	      <component>:
 //	        tag: <tag>
-func RenderValues(apps []*models.App, environment string) ([]byte, error) {
+//	        imageRegistry: <imageRegistry>   # when imageRegistry is set
+func RenderValues(apps []*models.App, environment, imageRegistry string) ([]byte, error) {
 	out := map[string]any{}
 	for _, a := range apps {
 		entry := EffectiveBlueprint(a.Name, a.Blueprint, environment)
@@ -65,6 +66,9 @@ func RenderValues(apps []*models.App, environment string) ([]byte, error) {
 				c = map[string]any{}
 			}
 			c["tag"] = tag
+			if imageRegistry != "" {
+				c["imageRegistry"] = imageRegistry
+			}
 			comps[name] = c
 		}
 		if len(comps) > 0 {

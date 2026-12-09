@@ -88,11 +88,20 @@ jobs:
 The job runs on `[self-hosted, github-runner]` by default (`runs-on` input), because
 the controller is a ClusterIP service that only in-cluster runners can reach.
 
+### Pushing images to Zot
+
+Zot is also ClusterIP-only. Build on a GitHub-hosted runner, `docker save` the image to
+`image.tar`, upload it as the `image` artifact, then call
+[`.github/workflows/push-image.yaml`](.github/workflows/push-image.yaml), which pushes
+it from the in-cluster runner with `crane`. No secrets needed. Run `deploy.yaml` after it.
+Set `registry.url` and `registry.imageRegistry` in the chart so the controller checks
+tags in Zot and the cluster pulls from it.
+
 ## Guardrails
 
 Applied to the blueprint after the environment overlay is merged in:
 
-- `namespace` is forced to the app name; `tag` fields in the blueprint are ignored.
+- `namespace` is forced to the app name; `tag` and `imageRegistry` fields in the blueprint are ignored.
 - Ingress hosts must be `<app>.<domain>` or `*.<app>.<domain>`.
 - Replicas, CPU and memory are capped (`MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`), raisable per app with `APP_LIMITS`.
 - Env `secretKeyRef` can only reach secrets in the app's own namespace, because the namespace is forced.
@@ -111,6 +120,7 @@ All settings are environment variables; the chart's `values.yaml` maps to them.
 | `ADMIN_REPOSITORIES`, `ADMIN_SERVICE_ACCOUNTS` | – | Admin identities |
 | `OIDC_AUDIENCE` | `app-versions-controller` | Audience CI must request |
 | `REGISTRY_URL`, `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` | – | Tag existence check (off when unset) |
+| `IMAGE_REGISTRY` | – | Registry host rendered as `imageRegistry` on every component (off when unset) |
 | `MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`, `APP_LIMITS` | `3`, `2`, `4Gi`, – | Guardrails |
 | `SYNC_INTERVAL` | `5m` | Periodic re-render (picks up restored bucket versions) |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | `false`, – | Telemetry |

@@ -62,6 +62,8 @@ spec:
               value: {{ .Values.configMap.name | quote }}
             - name: REGISTRY_URL
               value: {{ .Values.registry.url | quote }}
+            - name: IMAGE_REGISTRY
+              value: {{ .Values.registry.imageRegistry | quote }}
             {{- with .Values.registry.existingSecret }}
             - name: REGISTRY_USERNAME
               valueFrom:

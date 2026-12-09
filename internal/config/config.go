@@ -43,6 +43,9 @@ type Config struct {
 	RegistryURL      string
 	RegistryUsername string
 	RegistryPassword string
+	// ImageRegistry, when set, is the registry host every component is pulled
+	// from (rendered as components.<c>.imageRegistry), e.g. zot.zot.svc.cluster.local:5000.
+	ImageRegistry string
 
 	OIDCIssuer           string
 	OIDCAudience         string
@@ -82,6 +85,7 @@ func Load(version string) (*Config, error) {
 		RegistryURL:      strings.TrimSuffix(env("REGISTRY_URL", ""), "/"),
 		RegistryUsername: env("REGISTRY_USERNAME", ""),
 		RegistryPassword: env("REGISTRY_PASSWORD", ""),
+		ImageRegistry:    strings.TrimSuffix(env("IMAGE_REGISTRY", ""), "/"),
 
 		OIDCIssuer:           env("OIDC_ISSUER", "https://token.actions.githubusercontent.com"),
 		OIDCAudience:         env("OIDC_AUDIENCE", "app-versions-controller"),
