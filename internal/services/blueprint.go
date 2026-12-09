@@ -37,6 +37,7 @@ func EffectiveBlueprint(app string, bp map[string]any, environment string) map[s
 		out = deepMerge(out, deepCopy(overlay).(map[string]any))
 	}
 	out["namespace"] = app
+	delete(out, "imageRegistry")
 	if _, ok := out["enabled"]; !ok {
 		out["enabled"] = true
 	}
@@ -44,6 +45,7 @@ func EffectiveBlueprint(app string, bp map[string]any, environment string) map[s
 		for _, c := range comps {
 			if cm, ok := c.(map[string]any); ok {
 				delete(cm, "tag")
+				delete(cm, "imageRegistry")
 			}
 		}
 	}

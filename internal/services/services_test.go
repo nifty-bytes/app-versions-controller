@@ -219,6 +219,32 @@ components:
 	}
 }
 
+func TestImageRegistry(t *testing.T) {
+	cfg := testConfig()
+	cfg.ImageRegistry = "zot.zot.svc.cluster.local:5000"
+	cm := &fakeCM{}
+	svc := NewApps(cfg, newMemStore(), cm, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var bp map[string]any
+	if err := yaml.Unmarshal([]byte(`
+imageRegistry: evil.example.com
+components:
+  web:
+    imageRegistry: evil.example.com
+    imageName: main-container-registry/authy
+`), &bp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Put(context.Background(), ci, "authy", models.PutRequest{Tag: "v1", Blueprint: bp}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(cm.values, "imageRegistry: zot.zot.svc.cluster.local:5000") {
+		t.Errorf("rendered values missing the configured registry:\n%s", cm.values)
+	}
+	if strings.Contains(cm.values, "evil") {
+		t.Errorf("blueprint chose its own registry:\n%s", cm.values)
+	}
+}
+
 func TestParseQuantity(t *testing.T) {
 	cases := map[any]float64{"100m": 0.1, "2": 2, "128Mi": 128 << 20, "1G": 1e9, 3: 3, 0.5: 0.5}
 	for in, want := range cases {

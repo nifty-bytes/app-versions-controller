@@ -33,9 +33,12 @@ configMap:
   namespace: flux-system
   name: app-versions-development
 
-# Registry used to check that a tag exists before accepting it. Empty disables the check.
 registry:
+  # Registry used to check that a tag exists before accepting it. Empty disables the check.
   url: ""
+  # Registry host pods pull from, rendered as components.<c>.imageRegistry for every
+  # app (blueprints cannot set it). Empty leaves the umbrella chart's global default.
+  imageRegistry: ""
   # Optional Secret with `username` and `password` keys.
   existingSecret: ""
 

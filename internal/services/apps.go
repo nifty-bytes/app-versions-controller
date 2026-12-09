@@ -328,7 +328,7 @@ func (s *Apps) Render(ctx context.Context, trigger string) (err error) {
 		return fmt.Errorf("list apps: %w", err)
 	}
 	s.setAppGauges(apps)
-	values, err := RenderValues(apps, s.cfg.Environment)
+	values, err := RenderValues(apps, s.cfg.Environment, s.cfg.ImageRegistry)
 	if err != nil {
 		return fmt.Errorf("render values: %w", err)
 	}
