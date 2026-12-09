@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -131,15 +132,21 @@ func run() error {
 		if kubeClient == nil {
 			log.Warn("RUNNERS_ENABLED is ignored because KUBE_DISABLED is set")
 		} else {
-			if cfg.GitHubToken == "" {
-				log.Warn("GITHUB_TOKEN is not set: only public repositories get runners")
+			gh := &runners.GitHub{
+				BaseURL: cfg.GitHubAPIURL,
+				Token:   cfg.GitHubToken,
+				HTTP:    &http.Client{Transport: tracer.NewTransport(nil, "github"), Timeout: 30 * time.Second},
+			}
+			if s := cfg.GitHubTokenSecret; s != "" {
+				p := strings.Split(s, "/")
+				gh.TokenSource = func(ctx context.Context) (string, error) {
+					return kubeClient.SecretValue(ctx, p[0], p[1], p[2])
+				}
+			} else if cfg.GitHubToken == "" {
+				log.Warn("no GitHub token: only public repositories get runners")
 			}
 			rec := &runners.Reconciler{
-				GitHub: &runners.GitHub{
-					BaseURL: cfg.GitHubAPIURL,
-					Token:   cfg.GitHubToken,
-					HTTP:    &http.Client{Transport: tracer.NewTransport(nil, "github"), Timeout: 30 * time.Second},
-				},
+				GitHub:    gh,
 				Kube:      kubeClient,
 				Owner:     cfg.RunnersOwner,
 				File:      cfg.RunnersFile,

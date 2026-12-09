@@ -185,3 +185,26 @@ func apiError(op string, resp *http.Response) error {
 	}
 	return fmt.Errorf("kube: %s: HTTP %d", op, resp.StatusCode)
 }
+
+// SecretValue reads one key of a Secret.
+func (c *Client) SecretValue(ctx context.Context, namespace, name, key string) (string, error) {
+	resp, err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/namespaces/%s/secrets/%s", url.PathEscape(namespace), url.PathEscape(name)), "application/json", nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", apiError("get secret "+namespace+"/"+name, resp)
+	}
+	var out struct {
+		Data map[string][]byte `json:"data"` // base64 in JSON, decoded by encoding/json
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return "", fmt.Errorf("kube: decode secret: %w", err)
+	}
+	v, ok := out.Data[key]
+	if !ok {
+		return "", fmt.Errorf("kube: secret %s/%s has no key %q", namespace, name, key)
+	}
+	return strings.TrimSpace(string(v)), nil
+}

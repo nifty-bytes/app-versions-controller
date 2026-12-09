@@ -61,3 +61,24 @@ func TestApplyListDelete(t *testing.T) {
 		t.Fatalf("requests = %q", got)
 	}
 }
+
+func TestSecretValue(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/namespaces/actions-runner/secrets/tok" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":{"github_token":"Z2hwX2FiYwo="}}`) // "ghp_abc\n"
+	}))
+	defer srv.Close()
+	tok := filepath.Join(t.TempDir(), "token")
+	_ = os.WriteFile(tok, []byte("x"), 0o600)
+	c := &Client{base: srv.URL, tokenFile: tok, http: srv.Client()}
+	v, err := c.SecretValue(context.Background(), "actions-runner", "tok", "github_token")
+	if err != nil || v != "ghp_abc" {
+		t.Fatalf("v = %q, err = %v", v, err)
+	}
+	if _, err := c.SecretValue(context.Background(), "actions-runner", "tok", "nope"); err == nil {
+		t.Fatal("missing key accepted")
+	}
+}

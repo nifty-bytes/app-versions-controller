@@ -111,10 +111,14 @@ skipped. So an app repository that deploys through the controller needs a
 Each pass lists the repositories once and checks for the file only in those
 pushed since their last check. A pass where a check fails deletes nothing.
 
-The controller never registers runners: ARC does, with its own token. Without
-`runners.githubToken` the controller sees public repositories only and shares
-GitHub's unauthenticated limit of 60 requests an hour. For private repositories,
-use a fine-grained token with "All repositories" and "Contents: read". The
+The controller never registers runners: ARC does. Without `runners.githubToken`
+the controller sees public repositories only and shares GitHub's unauthenticated
+limit of 60 requests an hour. For private repositories, give it a token: a
+fine-grained one with "All repositories" and "Contents: read", or point
+`runners.githubToken.fromSecret` at ARC's Secret to reuse its classic `repo`
+token (one token to manage, but the controller can then use a write-capable
+token; it only ever sends GET requests to GitHub). With `fromSecret` the chart
+grants `get` on that one Secret, and the token is re-read every minute. The
 controller's Role in the runner namespace covers `runnerdeployments` only, and it
 only deletes the ones carrying its `app.kubernetes.io/managed-by` label.
 
@@ -146,7 +150,7 @@ All settings are environment variables; the chart's `values.yaml` maps to them.
 | `SYNC_INTERVAL` | `5m` | Periodic re-render (picks up restored bucket versions) |
 | `RUNNERS_ENABLED`, `RUNNERS_OWNER`, `RUNNERS_FILE` | `false`, first allowed owner, `blueprint.yaml` | Per-repository runners |
 | `RUNNERS_NAMESPACE`, `RUNNERS_INTERVAL`, `RUNNERS_REPLICAS`, `RUNNERS_TEMPLATE` | `actions-runner`, `5m`, `1`, – | Runner placement and `spec.template.spec` (JSON) |
-| `GITHUB_TOKEN`, `GITHUB_API_URL` | –, `https://api.github.com` | Repository listing and file checks (public only without a token) |
+| `GITHUB_TOKEN`, `GITHUB_TOKEN_SECRET`, `GITHUB_API_URL` | –, –, `https://api.github.com` | Repository listing and file checks (public only without a token); `GITHUB_TOKEN_SECRET` is `namespace/name/key` |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | `false`, – | Telemetry |
 | `KUBE_DISABLED` | `false` | Log the ConfigMap instead of applying it (local runs) |
 

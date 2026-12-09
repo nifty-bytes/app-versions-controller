@@ -202,7 +202,11 @@ func TestGitHubListRepos(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	g := &GitHub{BaseURL: srv.URL, Token: "tok", HTTP: srv.Client()}
+	calls := 0
+	g := &GitHub{BaseURL: srv.URL, HTTP: srv.Client(), TokenSource: func(context.Context) (string, error) {
+		calls++
+		return "tok", nil
+	}}
 	repos, err := g.ListRepos(context.Background(), "nifty-bytes")
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +220,11 @@ func TestGitHubListRepos(t *testing.T) {
 		t.Fatalf("HasFile = %v, %v, paths %v", ok, err, paths)
 	}
 
-	g.Token = ""
+	if calls != 1 {
+		t.Fatalf("token source called %d times, want 1 (cached)", calls)
+	}
+
+	g.TokenSource = nil
 	paths = nil
 	if _, err := g.ListRepos(context.Background(), "nifty-bytes"); err == nil || !strings.HasPrefix(paths[0], "/users/nifty-bytes/repos?type=owner") {
 		t.Fatalf("err = %v, paths %v", err, paths)

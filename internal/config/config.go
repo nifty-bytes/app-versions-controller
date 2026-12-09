@@ -71,6 +71,9 @@ type Config struct {
 	GitHubAPIURL    string
 	// GitHubToken is optional; without it only public repositories are seen.
 	GitHubToken string
+	// GitHubTokenSecret, "namespace/name/key", reads the token from a Secret
+	// through the API instead (e.g. ARC's token), overriding GitHubToken.
+	GitHubTokenSecret string
 
 	OtelEnabled     bool
 	OtelServiceName string
@@ -114,11 +117,12 @@ func Load(version string) (*Config, error) {
 
 		OtelServiceName: env("OTEL_SERVICE_NAME", "app-versions-controller"),
 
-		RunnersOwner:     env("RUNNERS_OWNER", ""),
-		RunnersFile:      strings.Trim(env("RUNNERS_FILE", "blueprint.yaml"), "/"),
-		RunnersNamespace: env("RUNNERS_NAMESPACE", "actions-runner"),
-		GitHubAPIURL:     env("GITHUB_API_URL", "https://api.github.com"),
-		GitHubToken:      strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		RunnersOwner:      env("RUNNERS_OWNER", ""),
+		RunnersFile:       strings.Trim(env("RUNNERS_FILE", "blueprint.yaml"), "/"),
+		RunnersNamespace:  env("RUNNERS_NAMESPACE", "actions-runner"),
+		GitHubAPIURL:      env("GITHUB_API_URL", "https://api.github.com"),
+		GitHubToken:       strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		GitHubTokenSecret: env("GITHUB_TOKEN_SECRET", ""),
 	}
 
 	var err error
@@ -166,6 +170,9 @@ func Load(version string) (*Config, error) {
 	if c.RunnersEnabled {
 		if c.RunnersOwner == "" {
 			c.RunnersOwner = c.AllowedOwners[0]
+		}
+		if c.GitHubTokenSecret != "" && len(strings.Split(c.GitHubTokenSecret, "/")) != 3 {
+			return nil, fmt.Errorf("GITHUB_TOKEN_SECRET must be namespace/name/key")
 		}
 		if c.RunnersInterval < time.Minute {
 			return nil, fmt.Errorf("RUNNERS_INTERVAL must be at least 1m")

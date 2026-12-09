@@ -111,6 +111,12 @@ spec:
               value: {{ .Values.runners.replicas | quote }}
             - name: RUNNERS_TEMPLATE
               value: {{ .Values.runners.template | toJson | quote }}
+            {{- with .Values.runners.githubToken.fromSecret }}
+            {{- if .name }}
+            - name: GITHUB_TOKEN_SECRET
+              value: {{ printf "%s/%s/%s" (required "runners.githubToken.fromSecret.namespace is required" .namespace) .name (required "runners.githubToken.fromSecret.key is required" .key) | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.runners.githubToken.existingSecret }}
             - name: GITHUB_TOKEN
               valueFrom:

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Repo is the part of a GitHub repository the reconciler needs.
@@ -30,16 +32,47 @@ type GitHub struct {
 	// Token is optional. Without one only public repositories are listed (and
 	// the unauthenticated rate limit of 60 requests an hour applies). With one,
 	// /user/repos is used, so private repositories of the token's owner are
-	// included; a fine-grained token with "Contents: read" is enough.
+	// included. A fine-grained token with "Contents: read" is enough; a classic
+	// token with the repo scope (such as ARC's) also works.
 	Token string
-	HTTP  *http.Client
+	// TokenSource, when set, is asked for the token instead (cached for
+	// tokenTTL), so a rotated Secret is picked up without a restart.
+	TokenSource func(context.Context) (string, error)
+	HTTP        *http.Client
+
+	mu       sync.Mutex
+	cached   string
+	cachedAt time.Time
+}
+
+const tokenTTL = time.Minute
+
+func (g *GitHub) token(ctx context.Context) (string, error) {
+	if g.TokenSource == nil {
+		return g.Token, nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cached != "" && time.Since(g.cachedAt) < tokenTTL {
+		return g.cached, nil
+	}
+	t, err := g.TokenSource(ctx)
+	if err != nil {
+		return "", fmt.Errorf("github: token: %w", err)
+	}
+	g.cached, g.cachedAt = t, time.Now()
+	return t, nil
 }
 
 // ListRepos returns every repository owned by owner.
 func (g *GitHub) ListRepos(ctx context.Context, owner string) ([]Repo, error) {
 	base := g.base()
+	tok, err := g.token(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var path string
-	if g.Token != "" {
+	if tok != "" {
 		path = "/user/repos?affiliation=owner"
 	} else {
 		path = "/users/" + url.PathEscape(owner) + "/repos?type=owner"
@@ -95,8 +128,12 @@ func (g *GitHub) do(ctx context.Context, u string) (*http.Response, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if g.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+g.Token)
+	tok, err := g.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	c := g.HTTP
 	if c == nil {

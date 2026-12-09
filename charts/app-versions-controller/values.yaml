@@ -77,14 +77,22 @@ runners:
   namespace: actions-runner
   interval: 5m
   replicas: 1
-  # Optional Secret holding a read-only GitHub token for listing repositories and
-  # checking for the file. Without it only public repositories are seen, within
-  # GitHub's 60 requests/hour unauthenticated limit (one listing per interval plus
-  # one check per repository pushed since the last pass). For private repositories
-  # use a fine-grained token with "All repositories" and "Contents: read".
+  # GitHub token for listing repositories and checking for the file. Without one
+  # only public repositories are seen, within GitHub's 60 requests/hour
+  # unauthenticated limit. Either a classic token with the repo scope or a
+  # fine-grained one with "All repositories" and "Contents: read".
   githubToken:
+    # A Secret in the release namespace, passed as an env var.
     existingSecret: ""
     key: token
+    # Or a Secret in another namespace, read through the API each pass (rotation
+    # is picked up), e.g. ARC's: {namespace: actions-runner,
+    # name: github-actions-runner-token, key: github_token}. The chart grants
+    # `get` on that one Secret only. Takes precedence over existingSecret.
+    fromSecret:
+      namespace: ""
+      name: ""
+      key: ""
   # RunnerDeployment spec.template.spec; `repository` is set per repository.
   # Workflows select these runners with runs-on: [self-hosted, github-runner].
   template:
