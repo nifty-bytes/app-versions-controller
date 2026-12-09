@@ -165,7 +165,9 @@ Layout: `cmd/service` (main), `internal/http` (routes, controllers, middleware),
 ## Release
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please).
-Use conventional commit messages (`feat:`, `fix:`, `feat!:`). Each merge to `main`
+Merge pull requests with **squash merge**: the PR title becomes the commit on `main`,
+so it must be a conventional commit (`feat:`, `fix(s3):`, `feat!:`); CI checks it.
+The release job only runs after the `ci` checks pass on `main`. Each merge to `main`
 updates a release PR with the next version and the changelog; merging that PR tags
 `vX.Y.Z` and publishes, with only the built-in `GITHUB_TOKEN`:
 

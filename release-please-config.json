@@ -16,7 +16,8 @@
           "path": "charts/app-versions-controller/Chart.yaml",
           "jsonpath": "$.appVersion"
         }
-      ]
+      ],
+      "initial-version": "0.1.0"
     }
   }
 }
