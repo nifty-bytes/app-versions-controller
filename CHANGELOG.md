@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.1.0...app-versions-controller-v0.2.0) (2026-12-09)
+
+
+### Features
+
+* add reusable deploy workflow for app CI ([2596dd8](https://github.com/nifty-bytes/app-versions-controller/commit/2596dd840674cfc712b16259a7ea6a79c80118fe))
+* add reusable deploy workflow for app CI ([879bceb](https://github.com/nifty-bytes/app-versions-controller/commit/879bceb93474dab07bfe1191112c32719570044e))
+* default the deploy workflow to GitHub-hosted runners and a public URL ([efcf134](https://github.com/nifty-bytes/app-versions-controller/commit/efcf1342d505df6015987bebb2f3cef0307b1f11))
+* render the image registry and add a Zot push workflow ([42e22af](https://github.com/nifty-bytes/app-versions-controller/commit/42e22af5b6311bc383dde9649a777b6171c76935))
+* render the image registry and add a Zot push workflow ([4b7587a](https://github.com/nifty-bytes/app-versions-controller/commit/4b7587a94833081b01e0bd7aed4d29570cd6de3e))
+
+
+### Reverts
+
+* keep the deploy workflow on in-cluster runners ([25d6d17](https://github.com/nifty-bytes/app-versions-controller/commit/25d6d17abfd63e9839b06b21931755f4fbf74456))
+
 ## 0.1.0 (2026-12-09)
 
 
