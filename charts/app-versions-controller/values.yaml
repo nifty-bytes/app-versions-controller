@@ -6,11 +6,69 @@ image:
 
 imagePullSecrets: []
 
+# The controller serialises writes in memory, so keep a single replica.
 replicaCount: 1
 
 service:
   type: ClusterIP
   port: 8080
+
+# Selects the blueprint `environments.<name>` overlay.
+environment: development
+# Base domain ingress hosts must live under: <app>.<domain> or *.<app>.<domain>.
+domain: ""
+
+s3:
+  endpoint: http://rustfs.rustfs.svc.cluster.local:9000
+  region: us-east-1
+  bucket: app-versions
+  prefix: apps/
+  # Existing Secret with the S3 access key (create it with SOPS in the cluster repo).
+  existingSecret: app-versions-controller-s3
+  accessKeyIdKey: accessKeyId
+  secretAccessKeyKey: secretAccessKey
+
+# The ConfigMap the controller renders. Use another name for a dry run.
+configMap:
+  namespace: flux-system
+  name: app-versions-development
+
+# Registry used to check that a tag exists before accepting it. Empty disables the check.
+registry:
+  url: ""
+  # Optional Secret with `username` and `password` keys.
+  existingSecret: ""
+
+auth:
+  # GitHub Actions OIDC audience CI must request.
+  audience: app-versions-controller
+  # GitHub owners allowed to deploy (required).
+  allowedOwners:
+    - nifty-bytes
+  # Optional ref patterns, e.g. refs/heads/main. Empty allows any ref.
+  allowedRefs: []
+  # Repositories whose CI tokens may lock, unlock, delete and sync, and write any app.
+  adminRepositories: []
+  # Service accounts (system:serviceaccount:<ns>:<name>) with admin rights.
+  adminServiceAccounts: []
+
+limits:
+  maxReplicas: 3
+  maxCpu: "2"
+  maxMemory: 4Gi
+  # Per-app overrides, e.g. {authy: {maxReplicas: 5, maxMemory: 8Gi}}
+  apps: {}
+
+syncInterval: 5m
+logLevel: info
+
+# OpenTelemetry traces and metrics over OTLP/HTTP (e.g. SigNoz).
+otel:
+  enabled: false
+  endpoint: http://signoz-otel-collector.signoz.svc.cluster.local:4318
+  serviceName: app-versions-controller
+
+extraEnv: []
 
 resources:
   requests:

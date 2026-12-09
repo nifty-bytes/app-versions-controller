@@ -5,34 +5,139 @@ An in-cluster API that stores application image tags (and optional per-app
 `app-umbrella` HelmRelease reads. It replaces a Git "overrides" repository and the
 write token CI needs for it.
 
-> **Status:** scaffold. The binary only serves `/healthz`, `/readyz` and `/version`.
-
 ## How it fits
 
 ```
-app repo CI ──(GitHub OIDC token, tags, blueprint.yaml)──▶ app-versions-controller
-                                                             │ validates (tag exists, repo allowed, guardrails)
-                                                             ▼
-                                                     S3 bucket  apps/{app}.yaml (versioned)
-                                                             │ renders
-                                                             ▼
-                                         ConfigMap app-versions-<env> (values.yaml) ──▶ Flux HelmRelease
+app repo CI ──(GitHub OIDC token, tags, blueprint)──▶ app-versions-controller
+                                                        │ validates: token, repo owns app, tag exists, guardrails
+                                                        ▼
+                                                S3 bucket  apps/{app}.yaml (versioned)
+                                                        │ renders
+                                                        ▼
+                                    ConfigMap app-versions-<env> (values.yaml) ──▶ Flux HelmRelease
 ```
 
 - CI authenticates with its GitHub Actions OIDC token. No repository secrets.
+- The first write registers the app to the calling repository; writes from any other repository are rejected.
 - CI decides the tag. Tags are per component with an app-level default.
 - The controller never reads Git repositories.
 
-## Planned API
+## API
 
-| Method | Path | Purpose |
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/apps` | none | List apps |
+| `GET` | `/api/v1/apps/{app}` | none | Get one app (tags, blueprint, lock, source repo) |
+| `PUT` | `/api/v1/apps/{app}` | CI | Upsert tags and/or blueprint |
+| `POST` | `/api/v1/apps/{app}/lock` | admin | Freeze an app (optional body `{"reason": "..."}`) |
+| `POST` | `/api/v1/apps/{app}/unlock` | admin | Unfreeze an app |
+| `DELETE` | `/api/v1/apps/{app}` | admin | Remove an app |
+| `POST` | `/api/v1/sync` | admin | Re-render the ConfigMap from the bucket |
+| `GET` | `/healthz`, `/readyz`, `/version` | none | Probes |
+
+`PUT` takes JSON or YAML:
+
+```yaml
+tag: main-abc123            # default for every component
+components:
+  web: {}                   # uses the default tag
+  manager:
+    tag: main-def456        # override
+    image: authy-manager    # optional: registry path for the tag check
+blueprint:                  # optional: replaces the stored blueprint
+  components:
+    web:
+      port: 8080
+      replicas: 2
+      ingress: {enabled: true, host: authy.example.com}
+  environments:
+    development:
+      components:
+        web: {replicas: 1}
+```
+
+Tags and components are merged into what is stored; a blueprint replaces the stored one.
+Status codes: `401` bad token, `403` wrong owner/repository or not admin, `422`
+validation or guardrail failure (with a `problems` list), `423` app locked.
+
+Admins are GitHub repositories listed in `ADMIN_REPOSITORIES`, or Kubernetes
+service accounts listed in `ADMIN_SERVICE_ACCOUNTS` (verified with TokenReview).
+
+### Calling it from CI
+
+The runner must reach the ClusterIP service (self-hosted runners in the cluster).
+
+```yaml
+permissions:
+  id-token: write
+steps:
+  - name: Deploy
+    run: |
+      TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+        "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=app-versions-controller" | jq -r .value)
+      { echo "tag: ${GITHUB_REF_NAME}-${GITHUB_SHA}"; echo "components: {web: {}}";
+        [ -f blueprint.yaml ] && { echo "blueprint:"; sed 's/^/  /' blueprint.yaml; }; } > body.yaml
+      curl -sSf -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/yaml" \
+        --data-binary @body.yaml \
+        http://app-versions-controller.app-versions-controller.svc:8080/api/v1/apps/my-app
+```
+
+## Guardrails
+
+Applied to the blueprint after the environment overlay is merged in:
+
+- `namespace` is forced to the app name; `tag` fields in the blueprint are ignored.
+- Ingress hosts must be `<app>.<domain>` or `*.<app>.<domain>`.
+- Replicas, CPU and memory are capped (`MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`), raisable per app with `APP_LIMITS`.
+- Env `secretKeyRef` can only reach secrets in the app's own namespace, because the namespace is forced.
+
+## Configuration
+
+All settings are environment variables; the chart's `values.yaml` maps to them.
+
+| Variable | Default | |
 | --- | --- | --- |
-| `GET` | `/api/v1/apps` | List apps |
-| `GET` | `/api/v1/apps/{app}` | Get one app |
-| `PUT` | `/api/v1/apps/{app}` | Upsert tags and/or blueprint |
-| `POST` | `/api/v1/apps/{app}/lock`, `/unlock` | Freeze / unfreeze an app |
-| `DELETE` | `/api/v1/apps/{app}` | Remove an app |
-| `POST` | `/api/v1/sync` | Re-render the ConfigMap from the bucket |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_PREFIX` | –, `app-versions`, `us-east-1`, `apps/` | Bucket (path-style, e.g. RustFS) |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | – | Bucket credentials |
+| `CONFIGMAP_NAMESPACE`, `CONFIGMAP_NAME` | `flux-system`, `app-versions-development` | Rendered ConfigMap |
+| `ENVIRONMENT`, `DOMAIN` | `development`, – | Blueprint overlay and ingress domain |
+| `ALLOWED_OWNERS`, `ALLOWED_REFS` | –, any | Token policy (comma-separated) |
+| `ADMIN_REPOSITORIES`, `ADMIN_SERVICE_ACCOUNTS` | – | Admin identities |
+| `OIDC_AUDIENCE` | `app-versions-controller` | Audience CI must request |
+| `REGISTRY_URL`, `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` | – | Tag existence check (off when unset) |
+| `MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`, `APP_LIMITS` | `3`, `2`, `4Gi`, – | Guardrails |
+| `SYNC_INTERVAL` | `5m` | Periodic re-render (picks up restored bucket versions) |
+| `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | `false`, – | Telemetry |
+| `KUBE_DISABLED` | `false` | Log the ConfigMap instead of applying it (local runs) |
+
+## Telemetry
+
+With `OTEL_ENABLED=true`, traces and metrics go over OTLP/HTTP to
+`OTEL_EXPORTER_OTLP_ENDPOINT` (for SigNoz: the collector on port 4318). Logs are
+JSON on stdout with `trace_id` and `span_id` for correlation.
+
+Traces: a server span per request named after the route, child spans for
+`apps.Put`/`Render`/lock/delete, and client spans for S3, Kubernetes, the
+registry and GitHub JWKS fetches. W3C trace context is propagated both ways.
+
+| Metric | Type | Attributes |
+| --- | --- | --- |
+| `http.server.request.duration` | histogram (s) | method, route, status |
+| `http.server.active_requests` | up-down counter | method |
+| `http.client.request.duration` | histogram (s) | peer.service, method, status |
+| `avc.app.writes` | counter | operation, app, result |
+| `avc.auth.failures` | counter | reason |
+| `avc.registry.checks` | counter | result |
+| `avc.render.total`, `avc.render.duration` | counter, histogram (s) | trigger, result |
+| `avc.render.last_success` | gauge | |
+| `avc.apps` | gauge | locked |
+
+## Operations
+
+- Runs as one replica: writes are serialised in memory.
+- Rollback: write an older tag, or restore an older object version in the bucket
+  (the next sync renders it). Lock the app first so CI does not overwrite it.
+- Dry run: set `configMap.name` to another name and compare it with the live one.
 
 ## Install
 
@@ -43,10 +148,19 @@ helm install app-versions-controller \
 
 ## Develop
 
+Go 1.27. The only direct dependencies are OpenTelemetry and a YAML parser; HTTP,
+S3 (SigV4), JWT verification and the Kubernetes calls use the standard library.
+
 ```sh
-go run ./cmd/app-versions-controller --listen :8080
-helm lint charts/app-versions-controller
+make test   # go test -race ./...
+make lint   # gofmt, go vet, helm lint
+make run    # local run; ConfigMap is logged, not applied
 ```
+
+Layout: `cmd/service` (main), `internal/http` (routes, controllers, middleware),
+`internal/services` (business logic, guardrails, rendering), `internal/repositories`
+(bucket storage), and small clients in `internal/s3`, `internal/oidc`,
+`internal/kube` and `internal/registry`.
 
 ## Release
 

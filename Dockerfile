@@ -1,12 +1,12 @@
-FROM --platform=$BUILDPLATFORM golang:1.24 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS TARGETARCH VERSION=dev
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
-    -o /out/app-versions-controller ./cmd/app-versions-controller
+    -o /out/app-versions-controller ./cmd/service
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/app-versions-controller /app-versions-controller
