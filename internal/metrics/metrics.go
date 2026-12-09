@@ -20,11 +20,14 @@ type Metrics struct {
 	registryChecks metric.Int64Counter
 	renders        metric.Int64Counter
 	renderDuration metric.Float64Histogram
+	runnerSyncs    metric.Int64Counter
+	runnerDuration metric.Float64Histogram
 
 	mu           sync.Mutex
 	apps         int64
 	locked       int64
 	lastRenderOK int64
+	runners      int64
 }
 
 var (
@@ -49,6 +52,19 @@ func Get() *Metrics {
 		instance.renderDuration, _ = m.Float64Histogram("avc.render.duration",
 			metric.WithUnit("s"),
 			metric.WithDescription("Time to render and apply the ConfigMap."))
+		instance.runnerSyncs, _ = m.Int64Counter("avc.runners.reconciles",
+			metric.WithDescription("Repository runner reconciles by result."))
+		instance.runnerDuration, _ = m.Float64Histogram("avc.runners.reconcile.duration",
+			metric.WithUnit("s"),
+			metric.WithDescription("Time to reconcile repository runners."))
+		_, _ = m.Int64ObservableGauge("avc.runners",
+			metric.WithDescription("Repositories with a managed runner after the last reconcile."),
+			metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
+				instance.mu.Lock()
+				defer instance.mu.Unlock()
+				o.Observe(instance.runners)
+				return nil
+			}))
 		_, _ = m.Int64ObservableGauge("avc.apps",
 			metric.WithDescription("Apps stored in the bucket, by lock state."),
 			metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
@@ -112,4 +128,20 @@ func (m *Metrics) SetApps(total, locked int) {
 	m.mu.Lock()
 	m.apps, m.locked = int64(total), int64(locked)
 	m.mu.Unlock()
+}
+
+// RunnerReconcile records a repository runner reconcile and how many runners it left.
+func (m *Metrics) RunnerReconcile(ctx context.Context, seconds float64, runners int, err error) {
+	result := "ok"
+	if err != nil {
+		result = "error"
+	}
+	attrs := metric.WithAttributes(attribute.String("result", result))
+	m.runnerSyncs.Add(ctx, 1, attrs)
+	m.runnerDuration.Record(ctx, seconds, attrs)
+	if err == nil {
+		m.mu.Lock()
+		m.runners = int64(runners)
+		m.mu.Unlock()
+	}
 }

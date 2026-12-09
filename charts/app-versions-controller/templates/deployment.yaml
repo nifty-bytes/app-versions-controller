@@ -96,6 +96,29 @@ spec:
               value: {{ .Values.limits.apps | toJson | quote }}
             - name: SYNC_INTERVAL
               value: {{ .Values.syncInterval | quote }}
+            - name: RUNNERS_ENABLED
+              value: {{ .Values.runners.enabled | quote }}
+            {{- if .Values.runners.enabled }}
+            - name: RUNNERS_OWNER
+              value: {{ .Values.runners.owner | quote }}
+            - name: RUNNERS_TOPIC
+              value: {{ .Values.runners.topic | quote }}
+            - name: RUNNERS_NAMESPACE
+              value: {{ .Values.runners.namespace | quote }}
+            - name: RUNNERS_INTERVAL
+              value: {{ .Values.runners.interval | quote }}
+            - name: RUNNERS_REPLICAS
+              value: {{ .Values.runners.replicas | quote }}
+            - name: RUNNERS_TEMPLATE
+              value: {{ .Values.runners.template | toJson | quote }}
+            {{- with .Values.runners.githubToken.existingSecret }}
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.runners.githubToken.key }}
+            {{- end }}
+            {{- end }}
             - name: OTEL_ENABLED
               value: {{ .Values.otel.enabled | quote }}
             - name: OTEL_SERVICE_NAME

@@ -97,6 +97,30 @@ it from the in-cluster runner with `crane`. No secrets needed. Run `deploy.yaml`
 Set `registry.url` and `registry.imageRegistry` in the chart so the controller checks
 tags in Zot and the cluster pulls from it.
 
+### Self-hosted runners per repository
+
+The deploy job runs on an in-cluster runner, and on a personal GitHub account
+runners can only be registered per repository. With `runners.enabled`, the
+controller gives every repository of the owner that has the topic
+`deploy-to-cluster` its own actions-runner-controller `RunnerDeployment`
+(`<repo>-runner` in `actions-runner`, labels `self-hosted, github-runner`), and
+deletes it when the topic is removed or the repository is archived.
+
+```sh
+gh repo edit nifty-bytes/my-app --add-topic deploy-to-cluster
+```
+
+A topic rather than a file in the repository: it is one paginated API call for
+every repository, it needs only repository metadata (the controller still never
+reads Git content), and `blueprint.yaml` stays optional.
+
+The controller only lists repositories. ARC registers the runners with its own
+token. Listing private repositories needs `runners.githubToken`: a fine-grained
+token with "All repositories" and only "Metadata: read". Without it, only public
+repositories are seen. The controller's Role in the runner namespace covers
+`runnerdeployments` only, and it only deletes the ones carrying its
+`app.kubernetes.io/managed-by` label.
+
 ## Guardrails
 
 Applied to the blueprint after the environment overlay is merged in:
@@ -123,6 +147,9 @@ All settings are environment variables; the chart's `values.yaml` maps to them.
 | `IMAGE_REGISTRY` | – | Registry host rendered as `imageRegistry` on every component (off when unset) |
 | `MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`, `APP_LIMITS` | `3`, `2`, `4Gi`, – | Guardrails |
 | `SYNC_INTERVAL` | `5m` | Periodic re-render (picks up restored bucket versions) |
+| `RUNNERS_ENABLED`, `RUNNERS_OWNER`, `RUNNERS_TOPIC` | `false`, first allowed owner, `deploy-to-cluster` | Per-repository runners |
+| `RUNNERS_NAMESPACE`, `RUNNERS_INTERVAL`, `RUNNERS_REPLICAS`, `RUNNERS_TEMPLATE` | `actions-runner`, `5m`, `1`, – | Runner placement and `spec.template.spec` (JSON) |
+| `GITHUB_TOKEN`, `GITHUB_API_URL` | –, `https://api.github.com` | Repository listing (public only without a token) |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | `false`, – | Telemetry |
 | `KUBE_DISABLED` | `false` | Log the ConfigMap instead of applying it (local runs) |
 
@@ -134,7 +161,8 @@ JSON on stdout with `trace_id` and `span_id` for correlation.
 
 Traces: a server span per request named after the route, child spans for
 `apps.Put`/`Render`/lock/delete, and client spans for S3, Kubernetes, the
-registry and GitHub JWKS fetches. W3C trace context is propagated both ways.
+registry, GitHub JWKS fetches and repository listing, plus a `runners.reconcile`
+span per runner pass. W3C trace context is propagated both ways.
 
 | Metric | Type | Attributes |
 | --- | --- | --- |
@@ -147,6 +175,8 @@ registry and GitHub JWKS fetches. W3C trace context is propagated both ways.
 | `avc.render.total`, `avc.render.duration` | counter, histogram (s) | trigger, result |
 | `avc.render.last_success` | gauge | |
 | `avc.apps` | gauge | locked |
+| `avc.runners.reconciles`, `avc.runners.reconcile.duration` | counter, histogram (s) | result |
+| `avc.runners` | gauge | |
 
 ## Operations
 

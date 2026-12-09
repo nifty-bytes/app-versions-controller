@@ -59,6 +59,19 @@ type Config struct {
 
 	SyncInterval time.Duration
 
+	// Runners: one self-hosted runner per repository with RunnersTopic.
+	RunnersEnabled   bool
+	RunnersOwner     string
+	RunnersTopic     string
+	RunnersNamespace string
+	RunnersInterval  time.Duration
+	RunnersReplicas  int
+	// RunnersTemplate is the RunnerDeployment spec.template.spec (JSON).
+	RunnersTemplate map[string]any
+	GitHubAPIURL    string
+	// GitHubToken is optional; without it only public repositories are seen.
+	GitHubToken string
+
 	OtelEnabled     bool
 	OtelServiceName string
 }
@@ -100,6 +113,12 @@ func Load(version string) (*Config, error) {
 		},
 
 		OtelServiceName: env("OTEL_SERVICE_NAME", "app-versions-controller"),
+
+		RunnersOwner:     env("RUNNERS_OWNER", ""),
+		RunnersTopic:     env("RUNNERS_TOPIC", "deploy-to-cluster"),
+		RunnersNamespace: env("RUNNERS_NAMESPACE", "actions-runner"),
+		GitHubAPIURL:     env("GITHUB_API_URL", "https://api.github.com"),
+		GitHubToken:      strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
 	}
 
 	var err error
@@ -115,6 +134,20 @@ func Load(version string) (*Config, error) {
 	if c.SyncInterval, err = durationEnv("SYNC_INTERVAL", 5*time.Minute); err != nil {
 		return nil, err
 	}
+	if c.RunnersEnabled, err = boolEnv("RUNNERS_ENABLED", false); err != nil {
+		return nil, err
+	}
+	if c.RunnersInterval, err = durationEnv("RUNNERS_INTERVAL", 5*time.Minute); err != nil {
+		return nil, err
+	}
+	if c.RunnersReplicas, err = intEnv("RUNNERS_REPLICAS", 1); err != nil {
+		return nil, err
+	}
+	if raw := os.Getenv("RUNNERS_TEMPLATE"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &c.RunnersTemplate); err != nil {
+			return nil, fmt.Errorf("RUNNERS_TEMPLATE: %w", err)
+		}
+	}
 	if raw := os.Getenv("APP_LIMITS"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &c.AppLimits); err != nil {
 			return nil, fmt.Errorf("APP_LIMITS: %w", err)
@@ -129,6 +162,14 @@ func Load(version string) (*Config, error) {
 	}
 	if len(c.AllowedOwners) == 0 {
 		return nil, fmt.Errorf("ALLOWED_OWNERS is required")
+	}
+	if c.RunnersEnabled {
+		if c.RunnersOwner == "" {
+			c.RunnersOwner = c.AllowedOwners[0]
+		}
+		if c.RunnersInterval < time.Minute {
+			return nil, fmt.Errorf("RUNNERS_INTERVAL must be at least 1m")
+		}
 	}
 	return c, nil
 }

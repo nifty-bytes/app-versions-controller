@@ -63,6 +63,38 @@ limits:
   apps: {}
 
 syncInterval: 5m
+
+# One self-hosted GitHub Actions runner (actions-runner-controller RunnerDeployment)
+# per repository that has the topic below. Runners for repositories that lose the
+# topic, or are archived, are deleted. Only RunnerDeployments this controller
+# created are touched. Needs ARC (summerwind) watching `namespace`, with its own
+# token allowed to register repository runners.
+runners:
+  enabled: false
+  # GitHub account whose repositories are scanned. Defaults to the first auth.allowedOwners.
+  owner: ""
+  topic: deploy-to-cluster
+  namespace: actions-runner
+  interval: 5m
+  replicas: 1
+  # Optional Secret holding a GitHub token used only to list repositories. Without
+  # it, only public repositories are seen. A fine-grained token for the owner with
+  # "All repositories" and only the mandatory "Metadata: read" permission is enough.
+  githubToken:
+    existingSecret: ""
+    key: token
+  # RunnerDeployment spec.template.spec; `repository` is set per repository.
+  # Workflows select these runners with runs-on: [self-hosted, github-runner].
+  template:
+    labels:
+      - github-runner
+    dockerEnabled: false
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
 logLevel: info
 
 # OpenTelemetry traces and metrics over OTLP/HTTP (e.g. SigNoz).

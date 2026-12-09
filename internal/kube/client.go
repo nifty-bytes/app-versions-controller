@@ -1,5 +1,6 @@
 // Package kube is a tiny Kubernetes API client using the pod's service account:
-// it applies a ConfigMap with server-side apply and reviews bearer tokens.
+// it applies objects with server-side apply, lists and deletes them, and
+// reviews bearer tokens.
 package kube
 
 import (
@@ -60,23 +61,73 @@ func NewInCluster(wrap func(http.RoundTripper) http.RoundTripper) (*Client, erro
 
 // ApplyConfigMap creates or updates a ConfigMap with server-side apply.
 func (c *Client) ApplyConfigMap(ctx context.Context, namespace, name string, labels, data map[string]string) error {
-	body, _ := json.Marshal(map[string]any{
-		"apiVersion": "v1",
-		"kind":       "ConfigMap",
-		"metadata":   map[string]any{"name": name, "namespace": namespace, "labels": labels},
-		"data":       data,
-	})
-	path := fmt.Sprintf("/api/v1/namespaces/%s/configmaps/%s?fieldManager=%s&force=true",
-		url.PathEscape(namespace), url.PathEscape(name), fieldManager)
-	resp, err := c.do(ctx, http.MethodPatch, path, "application/apply-patch+yaml", body)
+	return c.Apply(ctx, fmt.Sprintf("/api/v1/namespaces/%s/configmaps/%s", url.PathEscape(namespace), url.PathEscape(name)),
+		map[string]any{
+			"apiVersion": "v1",
+			"kind":       "ConfigMap",
+			"metadata":   map[string]any{"name": name, "namespace": namespace, "labels": labels},
+			"data":       data,
+		})
+}
+
+// Apply creates or updates any object with server-side apply. path is the
+// object's API path, e.g. /apis/<group>/<version>/namespaces/<ns>/<resource>/<name>.
+func (c *Client) Apply(ctx context.Context, path string, obj map[string]any) error {
+	body, err := json.Marshal(obj)
+	if err != nil {
+		return fmt.Errorf("kube: encode: %w", err)
+	}
+	resp, err := c.do(ctx, http.MethodPatch, path+"?fieldManager="+fieldManager+"&force=true", "application/apply-patch+yaml", body)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return apiError("apply configmap", resp)
+		return apiError("apply "+path, resp)
 	}
 	return nil
+}
+
+// ListNames returns the names of the objects in a collection path that match
+// the label selector.
+func (c *Client) ListNames(ctx context.Context, path, labelSelector string) ([]string, error) {
+	resp, err := c.do(ctx, http.MethodGet, path+"?labelSelector="+url.QueryEscape(labelSelector), "application/json", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, apiError("list "+path, resp)
+	}
+	var out struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("kube: decode list: %w", err)
+	}
+	names := make([]string, 0, len(out.Items))
+	for _, it := range out.Items {
+		names = append(names, it.Metadata.Name)
+	}
+	return names, nil
+}
+
+// Delete removes an object; a missing object is not an error.
+func (c *Client) Delete(ctx context.Context, path string) error {
+	resp, err := c.do(ctx, http.MethodDelete, path, "application/json", nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusAccepted, http.StatusNotFound:
+		return nil
+	}
+	return apiError("delete "+path, resp)
 }
 
 // ReviewToken validates a bearer token with the TokenReview API and returns

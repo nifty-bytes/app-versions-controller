@@ -24,6 +24,7 @@ import (
 	"github.com/nifty-bytes/app-versions-controller/internal/oidc"
 	"github.com/nifty-bytes/app-versions-controller/internal/registry"
 	"github.com/nifty-bytes/app-versions-controller/internal/repositories"
+	"github.com/nifty-bytes/app-versions-controller/internal/runners"
 	"github.com/nifty-bytes/app-versions-controller/internal/s3"
 	"github.com/nifty-bytes/app-versions-controller/internal/services"
 	"github.com/nifty-bytes/app-versions-controller/internal/tracer"
@@ -81,6 +82,7 @@ func run() error {
 
 	var cm services.ConfigMapWriter
 	var reviewer middleware.TokenReviewer
+	var kubeClient *kube.Client
 	if cfg.KubeDisabled {
 		log.Warn("KUBE_DISABLED is set: the ConfigMap is logged instead of applied, and Kubernetes tokens are not accepted")
 		cm = logWriter{log}
@@ -89,7 +91,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		cm, reviewer = kc, kc
+		cm, reviewer, kubeClient = kc, kc, kc
 	}
 
 	var tags services.TagChecker
@@ -124,6 +126,31 @@ func run() error {
 	srv := apihttp.NewServer(cfg.ListenAddr, handler)
 
 	go syncLoop(ctx, svc, cfg.SyncInterval, &ready, log)
+
+	if cfg.RunnersEnabled {
+		if kubeClient == nil {
+			log.Warn("RUNNERS_ENABLED is ignored because KUBE_DISABLED is set")
+		} else {
+			if cfg.GitHubToken == "" {
+				log.Warn("GITHUB_TOKEN is not set: only public repositories get runners")
+			}
+			rec := &runners.Reconciler{
+				GitHub: &runners.GitHub{
+					BaseURL: cfg.GitHubAPIURL,
+					Token:   cfg.GitHubToken,
+					HTTP:    &http.Client{Transport: tracer.NewTransport(nil, "github"), Timeout: 30 * time.Second},
+				},
+				Kube:      kubeClient,
+				Owner:     cfg.RunnersOwner,
+				Topic:     cfg.RunnersTopic,
+				Namespace: cfg.RunnersNamespace,
+				Template:  cfg.RunnersTemplate,
+				Replicas:  cfg.RunnersReplicas,
+				Log:       log,
+			}
+			go rec.Loop(ctx, cfg.RunnersInterval)
+		}
+	}
 
 	errc := make(chan error, 1)
 	go func() {

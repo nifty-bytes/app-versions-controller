@@ -57,3 +57,34 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "avc.fullname" . }}
     namespace: {{ .Release.Namespace }}
+{{- if .Values.runners.enabled }}
+---
+# Manage per-repository RunnerDeployments in the runner namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "avc.fullname" . }}-runners
+  namespace: {{ .Values.runners.namespace }}
+  labels:
+    {{- include "avc.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["actions.summerwind.dev"]
+    resources: ["runnerdeployments"]
+    verbs: ["get", "list", "create", "patch", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "avc.fullname" . }}-runners
+  namespace: {{ .Values.runners.namespace }}
+  labels:
+    {{- include "avc.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "avc.fullname" . }}-runners
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "avc.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
