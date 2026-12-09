@@ -81,12 +81,18 @@ jobs:
     uses: nifty-bytes/app-versions-controller/.github/workflows/deploy.yaml@main
     with:
       app: my-app            # default: repository name
+      url: https://app-versions.example.com
       # tag: ${{ github.sha }}
       # components: "{manager: {tag: other}}"
 ```
 
-The job runs on `[self-hosted, github-runner]` by default (`runs-on` input), because
-the controller is a ClusterIP service that only in-cluster runners can reach.
+The job runs on `ubuntu-latest` by default, so `url` must be reachable from the
+internet. Expose only `PUT /api/v1/apps/*` there (for example a Traefik route that
+matches `Method(\`PUT\`) && PathPrefix(\`/api/v1/apps/\`)`) and keep the read and admin
+endpoints in-cluster. Every write still needs a valid GitHub OIDC token for this
+audience from an allowed owner; consider `auth.allowedRefs` to limit deploys to the
+default branch. From a self-hosted runner in the cluster, set `runs-on` and use the
+ClusterIP URL instead.
 
 ## Guardrails
 
