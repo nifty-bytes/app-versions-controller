@@ -68,6 +68,7 @@ func CheckGuardrails(app string, bp map[string]any, domain string, limits config
 	if hasComps && !ok {
 		add("components must be a map")
 	}
+	var defaultHosts []string // components whose ingress host is derived from the app name
 	for _, name := range slices.Sorted(maps.Keys(comps)) {
 		c, ok := comps[name].(map[string]any)
 		if !ok {
@@ -105,10 +106,19 @@ func CheckGuardrails(app string, bp map[string]any, domain string, limits config
 			}
 		}
 		if ing, ok := c["ingress"].(map[string]any); ok {
+			access, _ := ing["access"].(string)
+			if a, set := ing["access"]; set && access != AccessPublic && access != AccessProtected {
+				add("components.%s.ingress.access %v must be %q or %q", name, a, AccessPublic, AccessProtected)
+			}
 			if host, ok := ing["host"].(string); ok && host != "" {
-				if !hostAllowed(app, strings.ToLower(host), domain) {
-					add("components.%s.ingress.host %q must be %s.%s or end with .%s.%s", name, host, app, domain, app, domain)
+				host = strings.ToLower(host)
+				if !hostAllowed(app, host, domain) {
+					add("components.%s.ingress.host %q must be %s.%s, %s%s.%s or end with .%s.%s", name, host, app, domain, app, internalSuffix, domain, app, domain)
+				} else if access != "" && access != hostAccess(host) {
+					add("components.%s.ingress.host %q is %s by its name but access is %q (protected hosts end in %s)", name, host, hostAccess(host), access, internalSuffix)
 				}
+			} else if enabled, _ := ing["enabled"].(bool); enabled {
+				defaultHosts = append(defaultHosts, name)
 			}
 		}
 		if img, ok := c["imageName"].(string); ok && !imagePattern.MatchString(img) {
@@ -117,18 +127,44 @@ func CheckGuardrails(app string, bp map[string]any, domain string, limits config
 		// env[].valueFrom.secretKeyRef has no namespace field, so with the
 		// namespace forced to the app name it can only reach the app's own secrets.
 	}
+	if len(defaultHosts) > 1 {
+		add("components %s all have ingress without a host; give all but one of them a host", strings.Join(defaultHosts, ", "))
+	}
 	if len(problems) > 0 {
 		return &ValidationError{Problems: problems}
 	}
 	return nil
 }
 
+// Ingress access levels. A component's ingress host decides who can reach it:
+// hosts whose first label ends in -internal sit behind Cloudflare Access (one
+// wildcard Access app covers *-internal.<domain>); every other host is public.
+// Without a host, the app-umbrella chart builds one from the app name and
+// access, which defaults to protected.
+const (
+	AccessPublic    = "public"
+	AccessProtected = "protected"
+	internalSuffix  = "-internal"
+)
+
+// hostAccess reports the access level a host gets from its name.
+func hostAccess(host string) string {
+	first, _, _ := strings.Cut(host, ".")
+	if strings.HasSuffix(first, internalSuffix) {
+		return AccessProtected
+	}
+	return AccessPublic
+}
+
+// hostAllowed accepts <app>.<domain>, <app>-internal.<domain> and anything
+// under <app>.<domain>. Only the first two are covered by the wildcard tunnel
+// route and the free certificate, which reach one level below the domain.
 func hostAllowed(app, host, domain string) bool {
 	if domain == "" {
 		return false
 	}
 	base := app + "." + domain
-	return host == base || strings.HasSuffix(host, "."+base)
+	return host == base || host == app+internalSuffix+"."+domain || strings.HasSuffix(host, "."+base)
 }
 
 func deepCopy(v any) any {

@@ -276,3 +276,47 @@ func TestAppVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestIngressAccess(t *testing.T) {
+	check := func(src string) []string {
+		t.Helper()
+		var bp map[string]any
+		if err := yaml.Unmarshal([]byte(src), &bp); err != nil {
+			t.Fatal(err)
+		}
+		err := CheckGuardrails("authy", bp, "example.com", testConfig().LimitsFor("authy"))
+		var ve *ValidationError
+		if err == nil {
+			return nil
+		}
+		if !errors.As(err, &ve) {
+			t.Fatalf("err = %v", err)
+		}
+		return ve.Problems
+	}
+	ok := []string{
+		`components: {web: {ingress: {enabled: true}}}`,
+		`components: {web: {ingress: {enabled: true, access: public}}}`,
+		`components: {web: {ingress: {enabled: true, host: authy.example.com}}}`,
+		`components: {web: {ingress: {enabled: true, host: authy-internal.example.com, access: protected}}}`,
+		`components: {web: {ingress: {enabled: true, host: api.authy.example.com, access: public}}}`,
+		`components: {web: {ingress: {enabled: true}}, api: {ingress: {enabled: true, host: authy-internal.example.com}}}`,
+	}
+	for _, src := range ok {
+		if p := check(src); p != nil {
+			t.Errorf("%s: unexpected problems %v", src, p)
+		}
+	}
+	bad := []string{
+		`components: {web: {ingress: {enabled: true, access: secret}}}`,
+		`components: {web: {ingress: {enabled: true, host: authy.example.com, access: protected}}}`,
+		`components: {web: {ingress: {enabled: true, host: authy-internal.example.com, access: public}}}`,
+		`components: {web: {ingress: {enabled: true, host: authy-admin.example.com}}}`,
+		`components: {web: {ingress: {enabled: true}}, api: {ingress: {enabled: true}}}`,
+	}
+	for _, src := range bad {
+		if p := check(src); len(p) != 1 {
+			t.Errorf("%s: problems %v, want exactly one", src, p)
+		}
+	}
+}

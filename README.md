@@ -106,7 +106,13 @@ tags in Zot and the cluster pulls from it.
 Applied to the blueprint after the environment overlay is merged in:
 
 - `namespace` is forced to the app name; `tag` and `imageRegistry` fields in the blueprint are ignored.
-- Ingress hosts must be `<app>.<domain>` or `*.<app>.<domain>`.
+- Ingress hosts must be `<app>.<domain>`, `<app>-internal.<domain>` or `*.<app>.<domain>`.
+  The name sets who can reach it: a first label ending in `-internal` is protected (behind
+  Cloudflare Access), anything else is public. Only the first two work without extra
+  Cloudflare setup (the wildcard tunnel route and free certificate cover one level).
+- `ingress.access` is `public` or `protected` and must match the host's name. Without a
+  host the chart builds `<app>.<domain>` (public) or `<app>-internal.<domain>` (protected,
+  the default). Only one component per app may leave the host out.
 - Replicas, CPU and memory are capped (`MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`), raisable per app with `APP_LIMITS`.
 - Env `secretKeyRef` can only reach secrets in the app's own namespace, because the namespace is forced.
 
