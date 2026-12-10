@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.4.0...app-versions-controller-v0.5.0) (2026-12-10)
+
+
+### Features
+
+* **workflows:** post a deploy note after each deploy ([3e33b42](https://github.com/nifty-bytes/app-versions-controller/commit/3e33b4275c3e1804b84e4a0ff254c5e2bef24475))
+* **workflows:** post a deploy note through go-agent after each deploy ([88d0431](https://github.com/nifty-bytes/app-versions-controller/commit/88d04313026931b70405020b759e9d55a34f6b18))
+
 ## [0.4.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.3.0...app-versions-controller-v0.4.0) (2026-12-10)
 
 
