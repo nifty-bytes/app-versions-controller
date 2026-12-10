@@ -133,7 +133,10 @@ All settings are environment variables; the chart's `values.yaml` maps to them.
 ## Telemetry
 
 With `OTEL_ENABLED=true`, traces and metrics go over OTLP/HTTP to
-`OTEL_EXPORTER_OTLP_ENDPOINT` (for SigNoz: the collector on port 4318). Logs are
+`OTEL_EXPORTER_OTLP_ENDPOINT` (for SigNoz: the collector on port 4318). Counters and
+histograms are sent as deltas (SigNoz otherwise drops the first increment of
+each new series); set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` to
+change that. Logs are
 JSON on stdout with `trace_id` and `span_id` for correlation.
 
 Traces: a server span per request named after the route, child spans for
