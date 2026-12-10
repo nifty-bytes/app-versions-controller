@@ -16,6 +16,13 @@
 #
 # The job must run where the controller's ClusterIP service is reachable, i.e. on
 # a self-hosted runner in the cluster.
+#
+# After a successful deploy it posts a deploy note: the commits since the previously
+# deployed revision (read with the job's GITHUB_TOKEN) go to go-agent, which writes a
+# one-line changelog with the in-cluster LLM and posts it to Discord #deploys. If the
+# LLM is down, go-agent posts the commit subjects instead; if go-agent is down, the
+# note lands in the job summary only. A note never fails the deploy. `notes: false`
+# turns it off.
 name: deploy
 
 on:
@@ -47,6 +54,18 @@ on:
         description: OIDC audience the controller expects.
         type: string
         default: app-versions-controller
+      notes:
+        description: Post a deploy note (one-line changelog) to Discord through go-agent.
+        type: boolean
+        default: true
+      notes-url:
+        description: Base URL of the deploy-notes service (go-agent).
+        type: string
+        default: http://go-agent-web.go-agent.svc.cluster.local
+      notes-audience:
+        description: OIDC audience the deploy-notes service expects.
+        type: string
+        default: go-agent
       runs-on:
         description: JSON runner labels.
         type: string
@@ -66,6 +85,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Report version to app-versions-controller
+        id: report
         env:
           APP: ${{ inputs.app || github.event.repository.name }}
           TAG: ${{ inputs.tag || github.sha }}
@@ -80,6 +100,11 @@ jobs:
           TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | sed -E 's/.*"value":"([^"]+)".*/\1/')
           echo "::add-mask::$TOKEN"
+
+          # The commit that produced the running version, for the deploy note.
+          previous=$(curl -sS --max-time 10 "$URL/api/v1/apps/$APP" 2>/dev/null \
+            | sed -nE 's/.*"revision":"([0-9a-f]{7,40})".*/\1/p' || true)
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
 
           {
             echo "tag: \"$TAG\""
@@ -102,3 +127,74 @@ jobs:
             exit 1
           fi
           echo "### Deployed $APP:$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post deploy note
+        if: inputs.notes
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          APP: ${{ inputs.app || github.event.repository.name }}
+          FROM: ${{ steps.report.outputs.previous }}
+          TO: ${{ github.sha }}
+          NOTES_URL: ${{ inputs.notes-url }}
+          AUDIENCE: ${{ inputs.notes-audience }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          if ! command -v jq > /dev/null; then
+            echo "::warning::jq is not installed on this runner; no deploy note"
+            exit 0
+          fi
+
+          gh_api() {
+            curl -sSf --max-time 15 -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1"
+          }
+          # Commits since the last deployed revision (oldest first, at most 50 sent).
+          if [ "$FROM" = "$TO" ]; then
+            echo '{"commits":[],"total":0}' > commits.json
+          elif [ -n "$FROM" ] && gh_api "compare/$FROM...$TO" > compare.json; then
+            jq '{commits: [.commits[-50:][] | {sha, message: .commit.message, author: (.author.login // .commit.author.name)}],
+                 total: .total_commits}' compare.json > commits.json
+          elif gh_api "commits/$TO" > commit.json; then
+            # First deploy, or the old revision is gone: just this commit.
+            FROM=""
+            jq '{commits: [{sha, message: .commit.message, author: (.author.login // .commit.author.name)}], total: 1}' \
+              commit.json > commits.json
+          else
+            FROM=""
+            echo '{"commits":[],"total":0}' > commits.json
+          fi
+
+          jq -n --arg app "$APP" --arg from "$FROM" --arg to "$TO" --slurpfile c commits.json \
+            '{app: $app, from: $from, to: $to, commits: $c[0].commits, total_commits: $c[0].total}' > note.json
+
+          # Used only if go-agent can't be reached: the newest commit subjects.
+          # (A PR merge commit's title is the line after "Merge pull request ...".)
+          fallback=$(jq -r '[.commits | reverse | .[] | .message | split("\n") | map(select(length > 0))
+                       | if .[0] | startswith("Merge pull request") then (.[1] // .[0]) else .[0] end
+                       | select(startswith("Merge branch") | not)] | .[:3] | join("; ")' note.json)
+          [ -n "$fallback" ] || fallback="Redeployed, no new commits."
+
+          TOKEN=$(curl -sSf --max-time 10 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | sed -E 's/.*"value":"([^"]+)".*/\1/')
+          echo "::add-mask::$TOKEN"
+
+          # go-agent waits up to 15s for the LLM, then falls back to commit subjects itself.
+          status=$(curl -sS -o response.json -w '%{http_code}' --max-time 45 \
+            --retry 2 --retry-connrefused --retry-delay 5 -X POST \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            --data-binary @note.json "${NOTES_URL%/}/deploy-notes") || status=000
+          message=$(jq -r '.message // empty' response.json 2>/dev/null || true)
+          posted=$(jq -r '.posted // false' response.json 2>/dev/null || echo false)
+          echo "HTTP $status"; cat response.json 2>/dev/null; echo
+
+          if [ "$posted" = "true" ]; then
+            echo "Deploy note: $message" >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$message" ]; then
+            echo "::warning::Deploy note not posted to Discord (HTTP $status)"
+            echo "Deploy note (not posted, HTTP $status): $message" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::go-agent unreachable (HTTP $status); deploy note kept in the job summary"
+            echo "Deploy note (go-agent unreachable): $APP ${FROM:0:7} → ${TO:0:7}: $fallback" >> "$GITHUB_STEP_SUMMARY"
+          fi

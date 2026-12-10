@@ -88,6 +88,18 @@ jobs:
 The job runs on `[self-hosted, github-runner]` by default (`runs-on` input), because
 the controller is a ClusterIP service that only in-cluster runners can reach.
 
+### Deploy notes
+
+After a successful `PUT`, `deploy.yaml` posts a one-line changelog to Discord. It reads
+the commits between the previously deployed revision (`revision` from
+`GET /api/v1/apps/{app}`) and the new commit with the job's `GITHUB_TOKEN`, and sends
+them with an OIDC token (audience `go-agent`) to go-agent's `POST /deploy-notes`, which
+asks the in-cluster LLM for the line and posts it. If the LLM is down or slow (15 s),
+go-agent posts the newest commit subjects instead; if go-agent is unreachable, the note
+goes to the job summary with a warning. The step never fails a deploy. Turn it off with
+`notes: false`; point it elsewhere with `notes-url` / `notes-audience`. The controller
+itself knows nothing about notes.
+
 ### Pushing images to Zot
 
 Zot is also ClusterIP-only. Build on a GitHub-hosted runner, `docker save` the image to
