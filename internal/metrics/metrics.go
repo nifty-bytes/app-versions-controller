@@ -5,6 +5,7 @@ package metrics
 import (
 	"context"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -25,6 +26,16 @@ type Metrics struct {
 	apps         int64
 	locked       int64
 	lastRenderOK int64
+	versions     []AppVersion
+}
+
+// AppVersion is one component's deployed tag, as the last render or sync saw it.
+type AppVersion struct {
+	App       string
+	Component string
+	Tag       string
+	Locked    bool
+	UpdatedAt time.Time
 }
 
 var (
@@ -48,7 +59,9 @@ func Get() *Metrics {
 			metric.WithDescription("ConfigMap renders by trigger and result."))
 		instance.renderDuration, _ = m.Float64Histogram("avc.render.duration",
 			metric.WithUnit("s"),
-			metric.WithDescription("Time to render and apply the ConfigMap."))
+			metric.WithDescription("Time to render and apply the ConfigMap."),
+			// Renders take milliseconds to a few seconds; the SDK defaults start at 5s.
+			metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10))
 		_, _ = m.Int64ObservableGauge("avc.apps",
 			metric.WithDescription("Apps stored in the bucket, by lock state."),
 			metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
@@ -64,6 +77,37 @@ func Get() *Metrics {
 				instance.mu.Lock()
 				defer instance.mu.Unlock()
 				o.Observe(instance.lastRenderOK)
+				return nil
+			}))
+		_, _ = m.Int64ObservableGauge("avc.app.version",
+			metric.WithDescription("1 per app component, carrying its deployed tag and lock state."),
+			metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
+				instance.mu.Lock()
+				defer instance.mu.Unlock()
+				for _, v := range instance.versions {
+					o.Observe(1, metric.WithAttributes(
+						attribute.String("app", v.App),
+						attribute.String("component", v.Component),
+						attribute.String("tag", v.Tag),
+						attribute.Bool("locked", v.Locked),
+					))
+				}
+				return nil
+			}))
+		_, _ = m.Float64ObservableGauge("avc.app.update.age",
+			metric.WithUnit("s"),
+			metric.WithDescription("Seconds since each app's version or blueprint was last written."),
+			metric.WithFloat64Callback(func(_ context.Context, o metric.Float64Observer) error {
+				instance.mu.Lock()
+				defer instance.mu.Unlock()
+				seen := map[string]bool{}
+				for _, v := range instance.versions {
+					if seen[v.App] || v.UpdatedAt.IsZero() {
+						continue
+					}
+					seen[v.App] = true
+					o.Observe(time.Since(v.UpdatedAt).Seconds(), metric.WithAttributes(attribute.String("app", v.App)))
+				}
 				return nil
 			}))
 	})
@@ -111,5 +155,12 @@ func (m *Metrics) Render(ctx context.Context, trigger string, seconds float64, e
 func (m *Metrics) SetApps(total, locked int) {
 	m.mu.Lock()
 	m.apps, m.locked = int64(total), int64(locked)
+	m.mu.Unlock()
+}
+
+// SetVersions replaces the per-component version gauges.
+func (m *Metrics) SetVersions(versions []AppVersion) {
+	m.mu.Lock()
+	m.versions = versions
 	m.mu.Unlock()
 }

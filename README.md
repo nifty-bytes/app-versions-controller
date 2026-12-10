@@ -151,6 +151,11 @@ registry and GitHub JWKS fetches. W3C trace context is propagated both ways.
 | `avc.render.total`, `avc.render.duration` | counter, histogram (s) | trigger, result |
 | `avc.render.last_success` | gauge | |
 | `avc.apps` | gauge | locked |
+| `avc.app.version` | gauge (1 per component) | app, component, tag, locked |
+| `avc.app.update.age` | gauge (s) | app |
+
+The SigNoz dashboard "Platform controllers" in main-cluster
+(`infrastructure/observability/signoz/dashboards`) charts these.
 
 ## Operations
 
