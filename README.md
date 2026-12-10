@@ -93,7 +93,11 @@ the controller is a ClusterIP service that only in-cluster runners can reach.
 Zot is also ClusterIP-only. Build on a GitHub-hosted runner, `docker save` the image to
 `image.tar`, upload it as the `image` artifact, then call
 [`.github/workflows/push-image.yaml`](.github/workflows/push-image.yaml), which pushes
-it from the in-cluster runner with `crane`. No secrets needed. Run `deploy.yaml` after it.
+it from the in-cluster runner with `crane`. No secrets needed: it logs in to Zot with
+the job's GitHub OIDC token (audience `zot`), so give the calling job
+`permissions: {contents: read, id-token: write}`. Zot only accepts pushes from the
+default branch (`main` or `master`) of a `nifty-bytes` repository, to
+`main-container-registry/<repository name>` or paths below it. Run `deploy.yaml` after it.
 Set `registry.url` and `registry.imageRegistry` in the chart so the controller checks
 tags in Zot and the cluster pulls from it.
 
