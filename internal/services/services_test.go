@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -255,5 +256,23 @@ func TestParseQuantity(t *testing.T) {
 	}
 	if _, err := parseQuantity("lots"); err == nil {
 		t.Error("parseQuantity(lots) succeeded")
+	}
+}
+
+func TestAppVersions(t *testing.T) {
+	apps := []*models.App{
+		{Name: "a", Tag: "1.0.0"},
+		{Name: "b", Tag: "2.0.0", Locked: true, Components: map[string]models.ComponentVersion{"api": {Tag: "2.1.0"}, "web": {}}},
+		{Name: "c"},
+	}
+	got := appVersions(apps)
+	want := []string{"a/default=1.0.0 false", "b/api=2.1.0 true", "b/web=2.0.0 true"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d versions, want %d: %+v", len(got), len(want), got)
+	}
+	for i, v := range got {
+		if s := fmt.Sprintf("%s/%s=%s %t", v.App, v.Component, v.Tag, v.Locked); s != want[i] {
+			t.Errorf("version %d = %q, want %q", i, s, want[i])
+		}
 	}
 }

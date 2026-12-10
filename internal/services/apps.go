@@ -362,6 +362,27 @@ func (s *Apps) setAppGauges(apps []*models.App) {
 		}
 	}
 	s.metrics.SetApps(len(apps), locked)
+	s.metrics.SetVersions(appVersions(apps))
+}
+
+// appVersions lists every component's effective tag for the version gauges.
+// An app without components is reported as one "default" component.
+func appVersions(apps []*models.App) []metrics.AppVersion {
+	var out []metrics.AppVersion
+	for _, a := range apps {
+		names := ComponentNames(a)
+		if len(names) == 0 {
+			names = []string{"default"}
+		}
+		for _, n := range names {
+			tag := ComponentTag(a, n)
+			if tag == "" {
+				continue
+			}
+			out = append(out, metrics.AppVersion{App: a.Name, Component: n, Tag: tag, Locked: a.Locked, UpdatedAt: a.UpdatedAt})
+		}
+	}
+	return out
 }
 
 func validatePut(req models.PutRequest) error {
