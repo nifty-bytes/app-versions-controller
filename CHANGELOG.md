@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.2.0...app-versions-controller-v0.3.0) (2026-12-10)
+
+
+### Features
+
+* metrics for the SigNoz Platform dashboard ([1376926](https://github.com/nifty-bytes/app-versions-controller/commit/13769268218a66c831169d29eb6c76b7c2267137))
+* metrics for the SigNoz Platform dashboard ([40ad16a](https://github.com/nifty-bytes/app-versions-controller/commit/40ad16a33041fc2769a43638aa4e5be46954d50d))
+
 ## [0.2.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.1.0...app-versions-controller-v0.2.0) (2026-12-09)
 
 
