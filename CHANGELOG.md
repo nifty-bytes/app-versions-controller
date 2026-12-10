@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.3.0...app-versions-controller-v0.4.0) (2026-12-10)
+
+
+### Features
+
+* ingress access levels (public, protected via -internal hosts) ([f2770f8](https://github.com/nifty-bytes/app-versions-controller/commit/f2770f8a4d223e8968f7428a2ca06a33f0b61f85))
+* ingress access levels (public, protected via -internal hosts) ([429e3b5](https://github.com/nifty-bytes/app-versions-controller/commit/429e3b5e01b5badca2515a529182d6e81fad68f3))
+
 ## [0.3.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.2.0...app-versions-controller-v0.3.0) (2026-12-10)
 
 
