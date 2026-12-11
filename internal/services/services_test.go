@@ -320,3 +320,43 @@ func TestIngressAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestIngressExtraDomains(t *testing.T) {
+	cfg := testConfig()
+	cfg.AppLimits = map[string]config.Limits{"nemplan": {Domains: []string{" NemPlan.com. "}}}
+	check := func(app, src string) []string {
+		t.Helper()
+		var bp map[string]any
+		if err := yaml.Unmarshal([]byte(src), &bp); err != nil {
+			t.Fatal(err)
+		}
+		var ve *ValidationError
+		if err := CheckGuardrails(app, bp, "example.com", cfg.LimitsFor(app)); err != nil {
+			if !errors.As(err, &ve) {
+				t.Fatalf("err = %v", err)
+			}
+			return ve.Problems
+		}
+		return nil
+	}
+	for _, src := range []string{
+		`components: {web: {ingress: {enabled: true, host: nemplan.com, access: public}}}`,
+		`components: {web: {ingress: {enabled: true, host: app.nemplan.com}}}`,
+		`components: {web: {ingress: {enabled: true, host: nemplan.example.com}}}`,
+	} {
+		if p := check("nemplan", src); p != nil {
+			t.Errorf("%s: unexpected problems %v", src, p)
+		}
+	}
+	for app, src := range map[string]string{
+		"nemplan": `components: {web: {ingress: {enabled: true, host: nemplan.com, access: protected}}}`,
+		"authy":   `components: {web: {ingress: {enabled: true, host: nemplan.com}}}`,
+	} {
+		if p := check(app, src); len(p) != 1 {
+			t.Errorf("%s %s: problems %v, want exactly one", app, src, p)
+		}
+	}
+	if p := check("nemplan", `components: {web: {ingress: {enabled: true, host: evilnemplan.com}}}`); len(p) != 1 || !strings.Contains(p[0], "or be under nemplan.com") {
+		t.Errorf("evilnemplan.com: %v", p)
+	}
+}

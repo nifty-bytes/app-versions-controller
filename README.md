@@ -131,7 +131,9 @@ tags in Zot and the cluster pulls from it.
 Applied to the blueprint after the environment overlay is merged in:
 
 - `namespace` is forced to the app name; `tag` and `imageRegistry` fields in the blueprint are ignored.
-- Ingress hosts must be `<app>.<domain>`, `<app>-internal.<domain>` or `*.<app>.<domain>`.
+- Ingress hosts must be `<app>.<domain>`, `<app>-internal.<domain>` or `*.<app>.<domain>`,
+  or lie under one of the app's extra domains (`limits.apps.<app>.domains`, e.g. a vanity
+  domain such as `nemplan.com`). Hosts on extra domains are always public.
   The name sets who can reach it: a first label ending in `-internal` is protected (behind
   Cloudflare Access), anything else is public. Only the first two work without extra
   Cloudflare setup (the wildcard tunnel route and free certificate cover one level).
