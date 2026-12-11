@@ -88,6 +88,19 @@ jobs:
 The job runs on `[self-hosted, github-runner]` by default (`runs-on` input), because
 the controller is a ClusterIP service that only in-cluster runners can reach.
 
+### Database schema
+
+When `blueprint.yaml` has a top-level `database:` section, `deploy.yaml` first sends
+the repository's `db/` folder and the blueprint to
+[schema-controller](https://github.com/nifty-bytes/schema-controller)
+(`PUT /api/v1/schemas/{app}`, OIDC audience `schema-controller`). That controller plans
+the schema against the live database and applies it as the database owner. If it
+refuses the plan (a DROP or REVOKE without `allowDestructive`) or the apply fails, the
+job fails before the `PUT` here, so the new version is not deployed. The plan and
+result go to the job log and summary. Turn it off with `schema: false`. Point it
+elsewhere with `schema-url`, `schema-audience` and `schema-dir`. This controller itself
+passes `database:` through untouched.
+
 ### Deploy notes
 
 After a successful `PUT`, `deploy.yaml` posts a one-line changelog to Discord. It reads

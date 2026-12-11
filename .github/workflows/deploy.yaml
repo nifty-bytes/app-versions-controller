@@ -17,6 +17,11 @@
 # The job must run where the controller's ClusterIP service is reachable, i.e. on
 # a self-hosted runner in the cluster.
 #
+# When blueprint.yaml has a top-level `database:` section, the job first sends the
+# repository's db/ folder to schema-controller, which plans and applies the schema
+# (pgschema) as the database owner. If that is refused or fails, the job fails and
+# the new version is not deployed. `schema: false` skips this step.
+#
 # After a successful deploy it posts a deploy note: the commits since the previously
 # deployed revision (read with the job's GITHUB_TOKEN) go to go-agent, which writes a
 # one-line changelog with the in-cluster LLM and posts it to Discord #deploys. If the
@@ -54,6 +59,22 @@ on:
         description: OIDC audience the controller expects.
         type: string
         default: app-versions-controller
+      schema:
+        description: Apply db/ with schema-controller first, when blueprint.yaml has a database section.
+        type: boolean
+        default: true
+      schema-dir:
+        description: Folder with schema/main.sql (or schema.sql), pgschema.toml and timescale.sql.
+        type: string
+        default: db
+      schema-url:
+        description: schema-controller base URL.
+        type: string
+        default: http://schema-controller.schema-controller.svc:8080
+      schema-audience:
+        description: OIDC audience schema-controller expects.
+        type: string
+        default: schema-controller
       notes:
         description: Post a deploy note (one-line changelog) to Discord through go-agent.
         type: boolean
@@ -81,8 +102,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: ${{ inputs.blueprint }}
+          sparse-checkout: |
+            ${{ inputs.blueprint }}
+            ${{ inputs.schema-dir }}/
           sparse-checkout-cone-mode: false
+
+      - name: Apply the database schema with schema-controller
+        if: inputs.schema
+        env:
+          APP: ${{ inputs.app || github.event.repository.name }}
+          TAG: ${{ inputs.tag || github.sha }}
+          BLUEPRINT: ${{ inputs.blueprint }}
+          DIR: ${{ inputs.schema-dir }}
+          URL: ${{ inputs.schema-url }}
+          AUDIENCE: ${{ inputs.schema-audience }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$BLUEPRINT" ] || ! grep -qE '^database:' "$BLUEPRINT"; then
+            echo "No database section in $BLUEPRINT: nothing to apply."
+            exit 0
+          fi
+          if [ ! -d "$DIR" ]; then
+            echo "::error::$BLUEPRINT has a database section but there is no $DIR/ folder"
+            exit 1
+          fi
+
+          TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | sed -E 's/.*"value":"([^"]+)".*/\1/')
+          echo "::add-mask::$TOKEN"
+
+          printf '{"tag":"%s","blueprint":"%s","bundle":"%s"}' "$TAG" \
+            "$(base64 -w0 "$BLUEPRINT")" "$(tar -czf - -C "$DIR" . | base64 -w0)" > schema.json
+          : > schema.md
+          status=$(curl -sS -o schema.md -w '%{http_code}' --max-time 900 -X PUT \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "Accept: text/plain" \
+            --data-binary @schema.json "$URL/api/v1/schemas/$APP") || status=000
+          echo "HTTP $status"
+          cat schema.md; echo
+          cat schema.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != 200 ]; then
+            echo "::error::schema-controller did not apply the schema of $APP (HTTP $status). The new version was not deployed."
+            exit 1
+          fi
 
       - name: Report version to app-versions-controller
         id: report
