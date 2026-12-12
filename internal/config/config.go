@@ -15,6 +15,10 @@ type Limits struct {
 	MaxReplicas int    `json:"maxReplicas,omitempty"`
 	MaxCPU      string `json:"maxCpu,omitempty"`
 	MaxMemory   string `json:"maxMemory,omitempty"`
+	// Domains are extra domains an app may use as ingress hosts (the domain
+	// itself and anything under it), e.g. a vanity domain the owner registered.
+	// Only set per app; the platform domain is always allowed.
+	Domains []string `json:"domains,omitempty"`
 }
 
 // Config holds all runtime settings.
@@ -145,6 +149,11 @@ func (c *Config) LimitsFor(app string) Limits {
 		}
 		if o.MaxMemory != "" {
 			l.MaxMemory = o.MaxMemory
+		}
+		for _, d := range o.Domains {
+			if d = strings.Trim(strings.ToLower(strings.TrimSpace(d)), "."); d != "" {
+				l.Domains = append(l.Domains, d)
+			}
 		}
 	}
 	return l

@@ -112,9 +112,13 @@ func CheckGuardrails(app string, bp map[string]any, domain string, limits config
 			}
 			if host, ok := ing["host"].(string); ok && host != "" {
 				host = strings.ToLower(host)
-				if !hostAllowed(app, host, domain) {
-					add("components.%s.ingress.host %q must be %s.%s, %s%s.%s or end with .%s.%s", name, host, app, domain, app, internalSuffix, domain, app, domain)
-				} else if access != "" && access != hostAccess(host) {
+				platform := hostAllowed(app, host, domain)
+				switch {
+				case !platform && !extraDomainAllowed(host, limits.Domains):
+					add("components.%s.ingress.host %q must be %s.%s, %s%s.%s or end with .%s.%s%s", name, host, app, domain, app, internalSuffix, domain, app, domain, extraDomainsHint(limits.Domains))
+				case !platform && access == AccessProtected:
+					add("components.%s.ingress.host %q is on an extra domain, which is always public; use access: public", name, host)
+				case platform && access != "" && access != hostAccess(host):
 					add("components.%s.ingress.host %q is %s by its name but access is %q (protected hosts end in %s)", name, host, hostAccess(host), access, internalSuffix)
 				}
 			} else if enabled, _ := ing["enabled"].(bool); enabled {
@@ -165,6 +169,26 @@ func hostAllowed(app, host, domain string) bool {
 	}
 	base := app + "." + domain
 	return host == base || host == app+internalSuffix+"."+domain || strings.HasSuffix(host, "."+base)
+}
+
+// extraDomainAllowed accepts a host that is one of the app's extra domains
+// (limits.apps.<app>.domains) or lies under one. Such hosts are public: they
+// are not under the platform domain, so the *-internal Access app doesn't cover
+// them, and they need their own Cloudflare route and DNS record.
+func extraDomainAllowed(host string, domains []string) bool {
+	for _, d := range domains {
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true
+		}
+	}
+	return false
+}
+
+func extraDomainsHint(domains []string) string {
+	if len(domains) == 0 {
+		return ""
+	}
+	return ", or be under " + strings.Join(domains, ", ")
 }
 
 func deepCopy(v any) any {

@@ -59,7 +59,10 @@ limits:
   maxReplicas: 3
   maxCpu: "2"
   maxMemory: 4Gi
-  # Per-app overrides, e.g. {authy: {maxReplicas: 5, maxMemory: 8Gi}}
+  # Per-app overrides, e.g. {authy: {maxReplicas: 5, maxMemory: 8Gi}}.
+  # domains: extra (public) domains an app may use as ingress hosts, e.g.
+  # {nemplan: {domains: [nemplan.com]}} allows nemplan.com and *.nemplan.com.
+  # Each needs its own Cloudflare tunnel route and DNS record.
   apps: {}
 
 syncInterval: 5m
