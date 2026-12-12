@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.6.0...app-versions-controller-v0.7.0) (2026-12-12)
+
+
+### Features
+
+* per-app extra ingress domains (limits.apps.&lt;app&gt;.domains) ([7730e75](https://github.com/nifty-bytes/app-versions-controller/commit/7730e75dcb91e02d048cbb85d5857055f110f407))
+
 ## [0.6.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.5.0...app-versions-controller-v0.6.0) (2026-12-11)
 
 
