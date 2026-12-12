@@ -343,15 +343,21 @@ func TestIngressExtraDomains(t *testing.T) {
 		`components: {web: {ingress: {enabled: true, host: nemplan.com, access: public}}}`,
 		`components: {web: {ingress: {enabled: true, host: app.nemplan.com}}}`,
 		`components: {web: {ingress: {enabled: true, host: nemplan.example.com}}}`,
+		`components: {web: {ingress: {enabled: true, host: admin-internal.nemplan.com, access: protected}}}`,
+		`components: {web: {ingress: {enabled: true, host: admin-internal.nemplan.com}}}`,
+		`components: {web: {ingress: {enabled: true, host: auth.nemplan.com, access: public}}}`,
 	} {
 		if p := check("nemplan", src); p != nil {
 			t.Errorf("%s: unexpected problems %v", src, p)
 		}
 	}
-	for app, src := range map[string]string{
-		"nemplan": `components: {web: {ingress: {enabled: true, host: nemplan.com, access: protected}}}`,
-		"authy":   `components: {web: {ingress: {enabled: true, host: nemplan.com}}}`,
+	for _, tc := range []struct{ app, src string }{
+		{"nemplan", `components: {web: {ingress: {enabled: true, host: nemplan.com, access: protected}}}`},
+		{"nemplan", `components: {web: {ingress: {enabled: true, host: admin-internal.nemplan.com, access: public}}}`},
+		{"nemplan", `components: {web: {ingress: {enabled: true, host: auth.nemplan.com, access: protected}}}`},
+		{"authy", `components: {web: {ingress: {enabled: true, host: nemplan.com}}}`},
 	} {
+		app, src := tc.app, tc.src
 		if p := check(app, src); len(p) != 1 {
 			t.Errorf("%s %s: problems %v, want exactly one", app, src, p)
 		}

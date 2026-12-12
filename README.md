@@ -133,10 +133,12 @@ Applied to the blueprint after the environment overlay is merged in:
 - `namespace` is forced to the app name; `tag` and `imageRegistry` fields in the blueprint are ignored.
 - Ingress hosts must be `<app>.<domain>`, `<app>-internal.<domain>` or `*.<app>.<domain>`,
   or lie under one of the app's extra domains (`limits.apps.<app>.domains`, e.g. a vanity
-  domain such as `nemplan.com`). Hosts on extra domains are always public.
+  domain such as `nemplan.com`, which allows `nemplan.com` and any host under it).
   The name sets who can reach it: a first label ending in `-internal` is protected (behind
   Cloudflare Access), anything else is public. Only the first two work without extra
-  Cloudflare setup (the wildcard tunnel route and free certificate cover one level).
+  Cloudflare setup (the wildcard tunnel route and free certificate cover one level);
+  an extra domain needs the same three things once: a wildcard tunnel route, its DNS
+  record and an Access app for `*-internal.<extra domain>`.
 - `ingress.access` is `public` or `protected` and must match the host's name. Without a
   host the chart builds `<app>.<domain>` (public) or `<app>-internal.<domain>` (protected,
   the default). Only one component per app may leave the host out.
