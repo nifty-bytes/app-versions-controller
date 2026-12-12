@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.5.0...app-versions-controller-v0.6.0) (2026-12-11)
+
+
+### Features
+
+* **deploy:** apply the database schema with schema-controller before deploying ([bb39646](https://github.com/nifty-bytes/app-versions-controller/commit/bb3964682d6e8cb18571e5e92577bf282128b022))
+* **deploy:** apply the database schema with schema-controller before deploying ([702793f](https://github.com/nifty-bytes/app-versions-controller/commit/702793f77a19bb00a533373160cc1eab0c401377))
+
 ## [0.5.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.4.0...app-versions-controller-v0.5.0) (2026-12-10)
 
 
