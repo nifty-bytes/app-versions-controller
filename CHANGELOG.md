@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.7.0...app-versions-controller-v0.7.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* hosts on extra domains follow the -internal naming rule ([141a4a6](https://github.com/nifty-bytes/app-versions-controller/commit/141a4a6d257062912c704491821213b3673bdad2))
+* hosts on extra domains follow the -internal naming rule ([eec7a19](https://github.com/nifty-bytes/app-versions-controller/commit/eec7a19825b23500b63ed384d19d2af6980ccb30))
+
 ## [0.7.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.6.0...app-versions-controller-v0.7.0) (2026-12-12)
 
 
