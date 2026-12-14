@@ -20,7 +20,9 @@
 # When blueprint.yaml has a top-level `database:` section, the job first sends the
 # repository's db/ folder to schema-controller, which plans and applies the schema
 # (pgschema) as the database owner. If that is refused or fails, the job fails and
-# the new version is not deployed. `schema: false` skips this step.
+# the new version is not deployed. `schema: false` skips this step. The components
+# input goes along too, so a `databases:` entry can take its schema tag from the
+# component that runs that schema's app.
 #
 # After a successful deploy it posts a deploy note: the commits since the previously
 # deployed revision (read with the job's GITHUB_TOKEN) go to go-agent, which writes a
@@ -116,6 +118,8 @@ jobs:
           DIR: ${{ inputs.schema-dir }}
           URL: ${{ inputs.schema-url }}
           AUDIENCE: ${{ inputs.schema-audience }}
+          # Gives the tag of a `databases:` entry whose schema names a component.
+          COMPONENTS: ${{ inputs.components }}
         run: |
           set -euo pipefail
           if [ ! -f "$BLUEPRINT" ] || ! grep -qE '^database:' "$BLUEPRINT"; then
@@ -131,8 +135,9 @@ jobs:
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | sed -E 's/.*"value":"([^"]+)".*/\1/')
           echo "::add-mask::$TOKEN"
 
-          printf '{"tag":"%s","blueprint":"%s","bundle":"%s"}' "$TAG" \
-            "$(base64 -w0 "$BLUEPRINT")" "$(tar -czf - -C "$DIR" . | base64 -w0)" > schema.json
+          printf '{"tag":"%s","blueprint":"%s","bundle":"%s","components":"%s"}' "$TAG" \
+            "$(base64 -w0 "$BLUEPRINT")" "$(tar -czf - -C "$DIR" . | base64 -w0)" \
+            "$(printf '%s' "$COMPONENTS" | base64 -w0)" > schema.json
           : > schema.md
           status=$(curl -sS -o schema.md -w '%{http_code}' --max-time 900 -X PUT \
             -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "Accept: text/plain" \
