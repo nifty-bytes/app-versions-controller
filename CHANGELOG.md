@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.7.1...app-versions-controller-v0.8.0) (2026-12-22)
+
+
+### Features
+
+* **deploy:** send the components map to schema-controller ([66c3555](https://github.com/nifty-bytes/app-versions-controller/commit/66c3555e531720dba8eaee418c7ca9d482b74d46))
+* **deploy:** send the components map to schema-controller ([5967266](https://github.com/nifty-bytes/app-versions-controller/commit/5967266881981d61ad21590784f5591dae8a1b31))
+
 ## [0.7.1](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.7.0...app-versions-controller-v0.7.1) (2026-12-12)
 
 
