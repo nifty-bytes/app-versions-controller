@@ -1,14 +1,14 @@
-# Reusable workflow: push an image built on a GitHub-hosted runner to the in-cluster
-# Zot registry. Zot is a ClusterIP service, so the push runs on an in-cluster runner;
-# the image travels between the jobs as a workflow artifact. Needs no secrets: it
-# logs in to Zot with the job's GitHub OIDC token (audience "zot"), so the calling
-# job must grant `id-token: write`. Zot lets a repository push only to
-# main-container-registry/<repository name> (and paths below it), from main or master.
+# Reusable workflow: push an image to the in-cluster Zot registry. Zot is a ClusterIP
+# service, so the push runs on an in-cluster runner; the image comes from the build job
+# as a workflow artifact. Needs no secrets: it logs in to Zot with the job's GitHub OIDC
+# token (audience "zot"), so the calling job must grant `id-token: write`. Zot lets a
+# repository push only to main-container-registry/<repository name> (and paths below
+# it), from main or master.
 #
 # Usage:
 #
 #   build:
-#     runs-on: ubuntu-latest
+#     runs-on: [self-hosted, github-runner] # or any runner with Docker
 #     steps:
 #       - uses: actions/checkout@v7
 #       - run: |

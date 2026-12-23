@@ -115,7 +115,7 @@ itself knows nothing about notes.
 
 ### Pushing images to Zot
 
-Zot is also ClusterIP-only. Build on a GitHub-hosted runner, `docker save` the image to
+Zot is also ClusterIP-only. Build on any runner with Docker, `docker save` the image to
 `image.tar`, upload it as the `image` artifact, then call
 [`.github/workflows/push-image.yaml`](.github/workflows/push-image.yaml), which pushes
 it from the in-cluster runner with `crane`. No secrets needed: it logs in to Zot with
