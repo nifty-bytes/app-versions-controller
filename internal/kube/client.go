@@ -1,5 +1,6 @@
 // Package kube is a tiny Kubernetes API client using the pod's service account:
-// it applies a ConfigMap with server-side apply and reviews bearer tokens.
+// it applies a ConfigMap with server-side apply, reviews bearer tokens and
+// reads and writes generated Secrets.
 package kube
 
 import (

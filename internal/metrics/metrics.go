@@ -20,6 +20,7 @@ type Metrics struct {
 	authFailures   metric.Int64Counter
 	registryChecks metric.Int64Counter
 	renders        metric.Int64Counter
+	secrets        metric.Int64Counter
 	renderDuration metric.Float64Histogram
 
 	mu           sync.Mutex
@@ -57,6 +58,8 @@ func Get() *Metrics {
 			metric.WithDescription("Image tag existence checks by result."))
 		instance.renders, _ = m.Int64Counter("avc.render.total",
 			metric.WithDescription("ConfigMap renders by trigger and result."))
+		instance.secrets, _ = m.Int64Counter("avc.secrets",
+			metric.WithDescription("Work on generated Secrets by app, secret and result."))
 		instance.renderDuration, _ = m.Float64Histogram("avc.render.duration",
 			metric.WithUnit("s"),
 			metric.WithDescription("Time to render and apply the ConfigMap."),
@@ -131,6 +134,15 @@ func (m *Metrics) AuthFailure(ctx context.Context, reason string) {
 // RegistryCheck records a tag existence check; result is found, missing or error.
 func (m *Metrics) RegistryCheck(ctx context.Context, result string) {
 	m.registryChecks.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+}
+
+// Secret records work on a generated Secret; result is created, completed, rotated, waiting or error.
+func (m *Metrics) Secret(ctx context.Context, app, secret, result string) {
+	m.secrets.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("app", app),
+		attribute.String("secret", secret),
+		attribute.String("result", result),
+	))
 }
 
 // Render records a render run.

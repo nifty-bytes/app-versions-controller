@@ -126,6 +126,30 @@ default branch (`main` or `master`) of a `nifty-bytes` repository, to
 Set `registry.url` and `registry.imageRegistry` in the chart so the controller checks
 tags in Zot and the cluster pulls from it.
 
+## Generated secrets
+
+A blueprint can declare Secrets for the controller to generate and rotate:
+
+```yaml
+secrets:
+  admin:                  # Secret admin-generated, in the app's namespace
+    keys: [password]      # default
+    rotateEvery: 30d      # or never; required
+```
+
+- Each key gets 40 random letters and digits. Values exist only in the cluster: they are
+  never in the bucket, the API or the logs.
+- On rotation every key of the Secret is replaced. Restarting the app is left to
+  something like [Reloader](https://github.com/stakater/Reloader). A locked app is not
+  rotated on schedule.
+- `kubectl annotate secret admin-generated app-versions-controller/rotate=true` rotates
+  at the next sync.
+- A Secret with that name that the controller did not create is left alone, and nothing
+  is ever deleted, as a lost encryption key can't be recreated.
+- The controller has no rights to Secrets of its own. The chart that renders the apps must
+  give its service account `create` on Secrets, and `get` and `patch` on the declared ones,
+  in the app's namespace. Until then it retries every 15 seconds.
+
 ## Guardrails
 
 Applied to the blueprint after the environment overlay is merged in:
@@ -143,7 +167,7 @@ Applied to the blueprint after the environment overlay is merged in:
   host the chart builds `<app>.<domain>` (public) or `<app>-internal.<domain>` (protected,
   the default). Only one component per app may leave the host out.
 - Replicas, CPU and memory are capped (`MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`), raisable per app with `APP_LIMITS`.
-- Env `secretKeyRef` can only reach secrets in the app's own namespace, because the namespace is forced.
+- Env `secretKeyRef` can only reach secrets in the app's own namespace, because the namespace is forced. One to a `*-generated` Secret must match a declared secret and key.
 
 ## Configuration
 
@@ -161,9 +185,9 @@ All settings are environment variables; the chart's `values.yaml` maps to them.
 | `REGISTRY_URL`, `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` | – | Tag existence check (off when unset) |
 | `IMAGE_REGISTRY` | – | Registry host rendered as `imageRegistry` on every component (off when unset) |
 | `MAX_REPLICAS`, `MAX_CPU`, `MAX_MEMORY`, `APP_LIMITS` | `3`, `2`, `4Gi`, – | Guardrails |
-| `SYNC_INTERVAL` | `5m` | Periodic re-render (picks up restored bucket versions) |
+| `SYNC_INTERVAL` | `5m` | Periodic re-render (picks up restored bucket versions) and check of the generated secrets |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | `false`, – | Telemetry |
-| `KUBE_DISABLED` | `false` | Log the ConfigMap instead of applying it (local runs) |
+| `KUBE_DISABLED` | `false` | Log the ConfigMap instead of applying it, and create no secrets (local runs) |
 
 ## Telemetry
 
@@ -189,6 +213,7 @@ registry and GitHub JWKS fetches. W3C trace context is propagated both ways.
 | `avc.render.total`, `avc.render.duration` | counter, histogram (s) | trigger, result |
 | `avc.render.last_success` | gauge | |
 | `avc.apps` | gauge | locked |
+| `avc.secrets` | counter | app, secret, result (created, completed, rotated, waiting, error) |
 | `avc.app.version` | gauge (1 per component) | app, component, tag, locked |
 | `avc.app.update.age` | gauge (s) | app |
 

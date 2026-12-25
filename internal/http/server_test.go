@@ -77,7 +77,7 @@ func TestAPI(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := &config.Config{Environment: "development", Domain: "example.com",
 		DefaultLimits: config.Limits{MaxReplicas: 3, MaxCPU: "2", MaxMemory: "4Gi"}}
-	svc := services.NewApps(cfg, &memStore{apps: map[string]*models.App{}}, nopCM{}, nil, log)
+	svc := services.NewApps(cfg, &memStore{apps: map[string]*models.App{}}, nopCM{}, nil, nil, log)
 	var ready atomic.Bool
 	auth := &middleware.Authenticator{GitHub: fakeGitHub{}, Kube: fakeKube{},
 		AdminServiceAccounts: []string{"system:serviceaccount:ops:admin"}, Log: log}
