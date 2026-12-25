@@ -134,7 +134,7 @@ A blueprint can declare Secrets for the controller to generate and rotate:
 secrets:
   admin:                  # Secret admin-generated, in the app's namespace
     keys: [password]      # default
-    rotateEvery: 30d      # or never; required
+    rotateEvery: 30d      # required
 ```
 
 - Each key gets 40 random letters and digits. Values exist only in the cluster: they are
@@ -142,10 +142,12 @@ secrets:
 - On rotation every key of the Secret is replaced. Restarting the app is left to
   something like [Reloader](https://github.com/stakater/Reloader). A locked app is not
   rotated on schedule.
+- There is no `never`: a lost Secret gets new values, for example when the cluster is
+  rebuilt, so only declare what can be replaced. Keep an encryption key where it is backed up.
 - `kubectl annotate secret admin-generated app-versions-controller/rotate=true` rotates
   at the next sync.
 - A Secret with that name that the controller did not create is left alone, and nothing
-  is ever deleted, as a lost encryption key can't be recreated.
+  is ever deleted.
 - The controller has no rights to Secrets of its own. The chart that renders the apps must
   give its service account `create` on Secrets, and `get` and `patch` on the declared ones,
   in the app's namespace. Until then it retries every 15 seconds.

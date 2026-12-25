@@ -24,9 +24,11 @@ import (
 //	secrets:
 //	  super-admin:            # Secret super-admin-generated
 //	    keys: [password]      # default
-//	    rotateEvery: 30d      # or never; required, as a new value can break an app
+//	    rotateEvery: 30d      # required
 //
 // The values exist only in the cluster: never in the bucket, the API or the logs.
+// A rebuilt cluster gets new ones. So every Secret has to rotate: a value that
+// can't be replaced, such as an encryption key, must live where it is backed up.
 const (
 	// SecretSuffix ends the name of every generated Secret, so one can't clash
 	// with a Secret from somewhere else.
@@ -57,7 +59,7 @@ type SecretWriter interface {
 type secretSpec struct {
 	name   string
 	keys   []string
-	rotate time.Duration // 0: never
+	rotate time.Duration
 }
 
 var (
@@ -111,8 +113,8 @@ func parseSecrets(bp map[string]any) (specs []secretSpec, problems []string) {
 		if m := rotateEvery.FindStringSubmatch(every); m != nil {
 			days, _ := strconv.Atoi(m[1])
 			spec.rotate = time.Duration(days) * 24 * time.Hour
-		} else if every != "never" {
-			add("secrets.%s.rotateEvery must be a number of days such as 30d, or never", name)
+		} else {
+			add("secrets.%s.rotateEvery must be a number of days, such as 30d (a value that can't be replaced doesn't belong here)", name)
 		}
 		specs = append(specs, spec)
 	}
@@ -160,7 +162,7 @@ func (s *Apps) RunSecrets(ctx context.Context, interval time.Duration) {
 }
 
 // ReconcileSecrets creates missing Secrets and replaces the values of those
-// that are due. It never deletes one: a lost encryption key can't be recreated.
+// that are due. It never deletes one.
 // It reports whether some are still waiting for their namespace or rights.
 func (s *Apps) ReconcileSecrets(ctx context.Context) (waiting bool) {
 	ctx, span := s.tracer.Start(ctx, "apps.ReconcileSecrets")
@@ -230,7 +232,7 @@ func (s *Apps) reconcileSecret(ctx context.Context, a *models.App, spec secretSp
 	switch {
 	case cur.Annotations[annotationRotate] == "true",
 		// A locked app keeps its values: replacing them restarts it.
-		err == nil && spec.rotate > 0 && !a.Locked && now.Sub(last) >= spec.rotate:
+		err == nil && !a.Locked && now.Sub(last) >= spec.rotate:
 		upd.Annotations = map[string]string{annotationRotatedAt: stamp, annotationRotate: ""}
 		upd.Data = newValues(spec.keys)
 		return "rotated", s.secrets.UpdateSecret(ctx, a.Name, spec.name, upd)

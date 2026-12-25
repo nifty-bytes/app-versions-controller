@@ -52,7 +52,7 @@ func TestReconcileSecrets(t *testing.T) {
 	svc.now = func() time.Time { return now }
 	app := &models.App{Name: "shop", Blueprint: blueprintWithSecrets(map[string]any{
 		"admin":  map[string]any{"rotateEvery": "30d"},
-		"cookie": map[string]any{"rotateEvery": "never", "keys": []any{"key"}},
+		"cookie": map[string]any{"rotateEvery": "999d", "keys": []any{"key"}},
 	})}
 	_ = st.Save(ctx, app)
 
@@ -134,10 +134,11 @@ func TestSecretsGuardrails(t *testing.T) {
 		"undeclared in car": {ok, map[string]any{"sidecars": []any{ref("x-generated", "password")}}, "sidecars[0]"},
 		"no rotateEvery":    {map[string]any{"a": map[string]any{}}, nil, "rotateEvery"},
 		"bad rotateEvery":   {map[string]any{"a": map[string]any{"rotateEvery": "1h"}}, nil, "rotateEvery"},
-		"bad name":          {map[string]any{"A_b": map[string]any{"rotateEvery": "never"}}, nil, "DNS label"},
-		"no keys":           {map[string]any{"a": map[string]any{"rotateEvery": "never", "keys": []any{}}}, nil, "at least one key"},
-		"bad key":           {map[string]any{"a": map[string]any{"rotateEvery": "never", "keys": []any{"a b"}}}, nil, "not a valid key"},
-		"unknown field":     {map[string]any{"a": map[string]any{"rotateEvery": "never", "value": "x"}}, nil, "not a known field"},
+		"never":             {map[string]any{"a": map[string]any{"rotateEvery": "never"}}, nil, "rotateEvery"},
+		"bad name":          {map[string]any{"A_b": map[string]any{"rotateEvery": "30d"}}, nil, "DNS label"},
+		"no keys":           {map[string]any{"a": map[string]any{"rotateEvery": "30d", "keys": []any{}}}, nil, "at least one key"},
+		"bad key":           {map[string]any{"a": map[string]any{"rotateEvery": "30d", "keys": []any{"a b"}}}, nil, "not a valid key"},
+		"unknown field":     {map[string]any{"a": map[string]any{"rotateEvery": "30d", "value": "x"}}, nil, "not a known field"},
 		"not a map":         {[]any{"a"}, nil, "must be a map"},
 	} {
 		t.Run(name, func(t *testing.T) {
