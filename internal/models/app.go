@@ -1,7 +1,10 @@
 // Package models holds the app record stored in the bucket and the API payloads.
 package models
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // App is stored as apps/<name>.yaml in the bucket.
 type App struct {
@@ -69,4 +72,15 @@ func (i Identity) String() string {
 		return s
 	}
 	return i.Subject
+}
+
+// ErrSecretAccess means a Secret's namespace, or the rights in it, don't exist (yet).
+var ErrSecretAccess = errors.New("no access to the secret")
+
+// Secret is the part of a Kubernetes Secret the controller works with.
+type Secret struct {
+	ResourceVersion string
+	Labels          map[string]string
+	Annotations     map[string]string
+	Data            map[string][]byte
 }
