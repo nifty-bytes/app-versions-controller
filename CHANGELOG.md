@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.8.0...app-versions-controller-v0.9.0) (2026-12-28)
+
+
+### Features
+
+* generate and rotate the secrets a blueprint declares ([3500887](https://github.com/nifty-bytes/app-versions-controller/commit/3500887c5643b65700e5683210cf1f8df77aac76))
+
+
+### Bug Fixes
+
+* only generate secrets that can be replaced ([b1d45d0](https://github.com/nifty-bytes/app-versions-controller/commit/b1d45d09b0a5c6b49294fd1c2593ae1acc5dd401))
+
 ## [0.8.0](https://github.com/nifty-bytes/app-versions-controller/compare/app-versions-controller-v0.7.1...app-versions-controller-v0.8.0) (2026-12-22)
 
 
