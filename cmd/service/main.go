@@ -81,15 +81,16 @@ func run() error {
 
 	var cm services.ConfigMapWriter
 	var reviewer middleware.TokenReviewer
+	var secrets services.SecretWriter
 	if cfg.KubeDisabled {
-		log.Warn("KUBE_DISABLED is set: the ConfigMap is logged instead of applied, and Kubernetes tokens are not accepted")
+		log.Warn("KUBE_DISABLED is set: the ConfigMap is logged instead of applied, Kubernetes tokens are not accepted and declared secrets are not created")
 		cm = logWriter{log}
 	} else {
 		kc, err := kube.NewInCluster(traced("kubernetes"))
 		if err != nil {
 			return err
 		}
-		cm, reviewer = kc, kc
+		cm, reviewer, secrets = kc, kc, kc
 	}
 
 	var tags services.TagChecker
@@ -99,7 +100,7 @@ func run() error {
 		log.Warn("REGISTRY_URL is not set: image tags are not checked")
 	}
 
-	svc := services.NewApps(cfg, store, cm, tags, log)
+	svc := services.NewApps(cfg, store, cm, tags, secrets, log)
 
 	auth := &middleware.Authenticator{
 		GitHub: &oidc.Verifier{
@@ -124,6 +125,7 @@ func run() error {
 	srv := apihttp.NewServer(cfg.ListenAddr, handler)
 
 	go syncLoop(ctx, svc, cfg.SyncInterval, &ready, log)
+	go svc.RunSecrets(ctx, cfg.SyncInterval)
 
 	errc := make(chan error, 1)
 	go func() {

@@ -52,6 +52,7 @@ type Apps struct {
 	store    AppStore
 	cm       ConfigMapWriter
 	registry TagChecker
+	secrets  SecretWriter
 	log      *slog.Logger
 	tracer   trace.Tracer
 	metrics  *metrics.Metrics
@@ -63,15 +64,19 @@ type Apps struct {
 	// renderMu serialises renders; lastRender skips no-op applies.
 	renderMu   sync.Mutex
 	lastRender []byte
+	// secretsKick wakes RunSecrets after a write.
+	secretsKick chan struct{}
 }
 
-// NewApps builds the service. registry may be nil.
-func NewApps(cfg *config.Config, store AppStore, cm ConfigMapWriter, registry TagChecker, log *slog.Logger) *Apps {
+// NewApps builds the service. registry and secrets may be nil.
+func NewApps(cfg *config.Config, store AppStore, cm ConfigMapWriter, registry TagChecker, secrets SecretWriter, log *slog.Logger) *Apps {
 	return &Apps{
-		cfg: cfg, store: store, cm: cm, registry: registry, log: log,
+		cfg: cfg, store: store, cm: cm, registry: registry, secrets: secrets, log: log,
 		tracer:  otel.Tracer("github.com/nifty-bytes/app-versions-controller/services"),
 		metrics: metrics.Get(),
 		now:     time.Now,
+
+		secretsKick: make(chan struct{}, 1),
 	}
 }
 
@@ -178,6 +183,10 @@ func (s *Apps) put(ctx context.Context, id models.Identity, name string, req mod
 	}
 	s.log.InfoContext(ctx, "app updated", "app", name, "by", a.UpdatedBy, "revision", a.Revision)
 	s.renderAfterWrite(ctx)
+	select {
+	case s.secretsKick <- struct{}{}:
+	default: // already due
+	}
 	return a, nil
 }
 

@@ -68,6 +68,8 @@ func CheckGuardrails(app string, bp map[string]any, domain string, limits config
 	if hasComps && !ok {
 		add("components must be a map")
 	}
+	secrets, secretProblems := parseSecrets(bp)
+	problems = append(problems, secretProblems...)
 	var defaultHosts []string // components whose ingress host is derived from the app name
 	for _, name := range slices.Sorted(maps.Keys(comps)) {
 		c, ok := comps[name].(map[string]any)
@@ -125,6 +127,12 @@ func CheckGuardrails(app string, bp map[string]any, domain string, limits config
 		}
 		if img, ok := c["imageName"].(string); ok && !imagePattern.MatchString(img) {
 			add("components.%s.imageName %q is not a valid image repository", name, img)
+		}
+		problems = append(problems, checkSecretRefs("components."+name, c, secrets)...)
+		sidecars, _ := c["sidecars"].([]any)
+		for i, sc := range sidecars {
+			m, _ := sc.(map[string]any)
+			problems = append(problems, checkSecretRefs(fmt.Sprintf("components.%s.sidecars[%d]", name, i), m, secrets)...)
 		}
 		// env[].valueFrom.secretKeyRef has no namespace field, so with the
 		// namespace forced to the app name it can only reach the app's own secrets.

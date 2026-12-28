@@ -86,7 +86,7 @@ func testConfig() *config.Config {
 
 func newService(reg TagChecker) (*Apps, *memStore, *fakeCM) {
 	st, cm := newMemStore(), &fakeCM{}
-	return NewApps(testConfig(), st, cm, reg, slog.New(slog.NewTextHandler(io.Discard, nil))), st, cm
+	return NewApps(testConfig(), st, cm, reg, nil, slog.New(slog.NewTextHandler(io.Discard, nil))), st, cm
 }
 
 var ci = models.Identity{Kind: "github", Repository: "nifty-bytes/authy", Subject: "nifty-bytes/authy", Ref: "refs/heads/main", SHA: "abc"}
@@ -224,7 +224,7 @@ func TestImageRegistry(t *testing.T) {
 	cfg := testConfig()
 	cfg.ImageRegistry = "zot.zot.svc.cluster.local:5000"
 	cm := &fakeCM{}
-	svc := NewApps(cfg, newMemStore(), cm, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := NewApps(cfg, newMemStore(), cm, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	var bp map[string]any
 	if err := yaml.Unmarshal([]byte(`
 imageRegistry: evil.example.com
